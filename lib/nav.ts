@@ -1,0 +1,24 @@
+export interface NavItem {
+  label: string;
+  href: string;
+}
+
+export interface NavSection {
+  label: string;
+  group: string;
+  items: NavItem[];
+}
+
+// One placeholder page per module for Phase 0. Later phases add items here
+// as real pages land — see the matching group's directory under
+// app/(staff)/(<group>)/.
+export const NAV_SECTIONS: NavSection[] = [
+  { label: "Platform", group: "platform", items: [{ label: "Organisations", href: "/organisations" }] },
+  { label: "Daily ops", group: "daily-ops", items: [{ label: "Dashboard", href: "/dashboard" }] },
+  { label: "People", group: "people", items: [{ label: "Participants", href: "/participants" }] },
+  { label: "Care & plans", group: "care", items: [{ label: "Progress reports", href: "/progress-reports" }] },
+  { label: "Money", group: "money", items: [{ label: "Billing", href: "/billing" }] },
+  { label: "Quality & safety", group: "quality-safety", items: [{ label: "Compliance hub", href: "/compliance" }] },
+  { label: "Training", group: "training", items: [{ label: "Training", href: "/training" }] },
+  { label: "Organisation", group: "organisation", items: [{ label: "Documents", href: "/documents" }] },
+];
