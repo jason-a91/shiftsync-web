@@ -25,9 +25,17 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // A network/config failure here (e.g. Supabase unreachable) should degrade
+  // to "signed out", not take down every route the proxy runs on.
+  let user = null;
+  try {
+    const {
+      data: { user: fetchedUser },
+    } = await supabase.auth.getUser();
+    user = fetchedUser;
+  } catch {
+    user = null;
+  }
 
   return { supabaseResponse, user, supabase };
 }

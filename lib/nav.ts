@@ -15,10 +15,26 @@ export interface NavSection {
 export const NAV_SECTIONS: NavSection[] = [
   { label: "Platform", group: "platform", items: [{ label: "Organisations", href: "/organisations" }] },
   { label: "Daily ops", group: "daily-ops", items: [{ label: "Dashboard", href: "/dashboard" }] },
-  { label: "People", group: "people", items: [{ label: "Participants", href: "/participants" }] },
+  {
+    label: "People",
+    group: "people",
+    items: [
+      { label: "Participants", href: "/participants" },
+      { label: "Staff", href: "/staff" },
+      { label: "Client intake", href: "/intake" },
+      { label: "Staff onboarding", href: "/staff-onboarding" },
+    ],
+  },
   { label: "Care & plans", group: "care", items: [{ label: "Progress reports", href: "/progress-reports" }] },
   { label: "Money", group: "money", items: [{ label: "Billing", href: "/billing" }] },
   { label: "Quality & safety", group: "quality-safety", items: [{ label: "Compliance hub", href: "/compliance" }] },
   { label: "Training", group: "training", items: [{ label: "Training", href: "/training" }] },
-  { label: "Organisation", group: "organisation", items: [{ label: "Documents", href: "/documents" }] },
+  {
+    label: "Organisation",
+    group: "organisation",
+    items: [
+      { label: "Documents", href: "/documents" },
+      { label: "Users & access", href: "/users" },
+    ],
+  },
 ];
