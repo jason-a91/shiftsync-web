@@ -65,6 +65,44 @@ export async function listShifts(
   return data;
 }
 
+const BILLABLE_STATUSES = [
+  "completed",
+  "checked_out",
+  "notes_submitted",
+  "manager_reviewed",
+  "payroll_ready",
+];
+
+export async function listShiftsPendingBillingApproval(
+  supabase: SupabaseClient
+): Promise<ShiftWithNames[]> {
+  const { data, error } = await supabase
+    .from("shift_assignments")
+    .select(SHIFT_SELECT)
+    .eq("billing_approved", false)
+    .in("status", BILLABLE_STATUSES)
+    .order("shift_date", { ascending: false })
+    .returns<ShiftWithNames[]>();
+  if (error) throw error;
+  return data;
+}
+
+export async function approveShiftsForBilling(
+  supabase: SupabaseClient,
+  shiftIds: string[],
+  approvedBy: string
+): Promise<void> {
+  const { error } = await supabase
+    .from("shift_assignments")
+    .update({
+      billing_approved: true,
+      billing_approved_date: new Date().toISOString().slice(0, 10),
+      billing_approved_by: approvedBy,
+    })
+    .in("id", shiftIds);
+  if (error) throw error;
+}
+
 export async function getShift(supabase: SupabaseClient, id: string): Promise<ShiftWithNames | null> {
   const { data, error } = await supabase
     .from("shift_assignments")

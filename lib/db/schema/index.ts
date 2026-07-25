@@ -10,3 +10,7 @@ export * from "./support-sessions";
 export * from "./tasks";
 export * from "./messages";
 export * from "./notifications";
+export * from "./billing";
+export * from "./timesheets";
+export * from "./expenses";
+export * from "./xero";

@@ -495,3 +495,145 @@ export interface Notification {
   action_url: string | null;
   created_at: string;
 }
+
+// --- Phase 3 (Money) ---
+
+export type InvoicePaymentStatus =
+  | "draft"
+  | "issued"
+  | "pending"
+  | "overdue"
+  | "paid"
+  | "partially_paid"
+  | "cancelled";
+export type XeroSyncStatus = "not_synced" | "synced" | "error";
+export type TimesheetStatus = "draft" | "submitted" | "approved" | "paid" | "rejected";
+export type ExpenseType = "travel_km" | "travel_toll" | "travel_parking" | "supplies" | "meals" | "other";
+export type ExpenseStatus = "pending" | "approved" | "rejected" | "paid";
+
+export interface BillingRate {
+  id: string;
+  org_id: string;
+  ndis_service_code: string;
+  ndis_service_name: string;
+  hourly_rate: number;
+  price_limit: number | null;
+  is_active: boolean;
+  effective_date: string | null;
+  notes: string | null;
+}
+
+export type NewBillingRate = Pick<BillingRate, "ndis_service_code" | "ndis_service_name" | "hourly_rate"> &
+  Partial<Omit<BillingRate, "id" | "org_id" | "ndis_service_code" | "ndis_service_name" | "hourly_rate">>;
+
+export interface InvoiceLineItem {
+  id: string;
+  invoice_id: string;
+  shift_id: string | null;
+  service_code: string | null;
+  service_name: string | null;
+  date: string | null;
+  hours: number | null;
+  hourly_rate: number | null;
+  amount: number | null;
+}
+
+export interface Invoice {
+  id: string;
+  org_id: string;
+  invoice_number: string | null;
+  participant_id: string;
+  invoice_date: string;
+  period_start_date: string;
+  period_end_date: string;
+  subtotal: number | null;
+  tax_amount: number;
+  total_amount: number | null;
+  payment_status: InvoicePaymentStatus;
+  due_date: string | null;
+  paid_date: string | null;
+  amount_paid: number;
+  payment_reference: string | null;
+  notes: string | null;
+  xero_invoice_id: string | null;
+  xero_invoice_number: string | null;
+  xero_status: XeroSyncStatus;
+  xero_sync_error: string | null;
+  xero_approved: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Timesheet {
+  id: string;
+  org_id: string;
+  support_worker_id: string;
+  period_start_date: string;
+  period_end_date: string;
+  period_label: string | null;
+  shift_count: number;
+  total_hours: number;
+  hourly_rate: number;
+  gross_pay: number;
+  billable_total: number;
+  margin: number;
+  status: TimesheetStatus;
+  submitted_by: string | null;
+  submitted_date: string | null;
+  approved_by: string | null;
+  approved_date: string | null;
+  manager_signature: string | null;
+  verification_notes: string | null;
+  rejected_reason: string | null;
+  pay_reference: string | null;
+  paid_date: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TimesheetLineItem {
+  id: string;
+  timesheet_id: string;
+  shift_id: string | null;
+  shift_date: string | null;
+  support_type: string | null;
+  hours: number | null;
+  rate_type: string | null;
+  ndis_rate: number | null;
+  ndis_amount: number | null;
+  pay_rate: number | null;
+  pay_amount: number | null;
+}
+
+export interface ExpenseClaim {
+  id: string;
+  org_id: string;
+  claim_ref: string | null;
+  submitter_support_worker_id: string;
+  expense_type: ExpenseType;
+  description: string;
+  amount: number | null;
+  kilometres: number | null;
+  expense_date: string;
+  participant_id: string | null;
+  receipt_url: string | null;
+  receipt_file_name: string | null;
+  status: ExpenseStatus;
+  reviewed_by: string | null;
+  review_notes: string | null;
+  reviewed_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type NewExpenseClaim = Pick<
+  ExpenseClaim,
+  "submitter_support_worker_id" | "expense_type" | "description" | "expense_date"
+> &
+  Partial<
+    Omit<
+      ExpenseClaim,
+      "id" | "org_id" | "submitter_support_worker_id" | "expense_type" | "description" | "expense_date" | "created_at" | "updated_at"
+    >
+  >;

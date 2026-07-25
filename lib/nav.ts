@@ -37,7 +37,17 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   { label: "Care & plans", group: "care", items: [{ label: "Progress reports", href: "/progress-reports" }] },
-  { label: "Money", group: "money", items: [{ label: "Billing", href: "/billing" }] },
+  {
+    label: "Money",
+    group: "money",
+    items: [
+      { label: "Billing", href: "/billing" },
+      { label: "Billing approval", href: "/billing-approval" },
+      { label: "Timesheets", href: "/timesheets" },
+      { label: "Expense claims", href: "/expense-claims" },
+      { label: "Staff hours", href: "/staff-hours" },
+    ],
+  },
   { label: "Quality & safety", group: "quality-safety", items: [{ label: "Compliance hub", href: "/compliance" }] },
   { label: "Training", group: "training", items: [{ label: "Training", href: "/training" }] },
   {

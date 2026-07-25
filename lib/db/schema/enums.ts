@@ -187,3 +187,39 @@ export const notificationType = pgEnum("notification_type", [
 ]);
 export const notificationPriority = pgEnum("notification_priority", ["low", "medium", "high", "critical"]);
 export const notificationMethod = pgEnum("notification_method", ["email", "push", "both"]);
+
+// --- Phase 3 (Money) — see 0004_money.sql ---
+
+export const invoicePaymentStatus = pgEnum("invoice_payment_status", [
+  "draft",
+  "issued",
+  "pending",
+  "overdue",
+  "paid",
+  "partially_paid",
+  "cancelled",
+]);
+export const xeroSyncStatus = pgEnum("xero_sync_status", ["not_synced", "synced", "error"]);
+export const timesheetStatus = pgEnum("timesheet_status", [
+  "draft",
+  "submitted",
+  "approved",
+  "paid",
+  "rejected",
+]);
+export const expenseType = pgEnum("expense_type", [
+  "travel_km",
+  "travel_toll",
+  "travel_parking",
+  "supplies",
+  "meals",
+  "other",
+]);
+export const expenseStatus = pgEnum("expense_status", ["pending", "approved", "rejected", "paid"]);
+export const xeroConnectionStatus = pgEnum("xero_connection_status", [
+  "connected",
+  "disconnected",
+  "error",
+]);
+export const xeroLineAmountType = pgEnum("xero_line_amount_type", ["Exclusive", "Inclusive", "NoTax"]);
+export const xeroInvoiceStatus = pgEnum("xero_invoice_status", ["DRAFT", "SUBMITTED", "AUTHORISED"]);
