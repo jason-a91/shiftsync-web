@@ -34,6 +34,20 @@ export async function getStaffMember(
   return data;
 }
 
+export async function getStaffMemberByProfileId(
+  supabase: SupabaseClient,
+  profileId: string
+): Promise<SupportWorker | null> {
+  const { data, error } = await supabase
+    .from("support_workers")
+    .select("*")
+    .eq("profile_id", profileId)
+    .returns<SupportWorker[]>()
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
 export async function createStaffMember(
   supabase: SupabaseClient,
   orgId: string,

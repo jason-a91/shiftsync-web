@@ -40,6 +40,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# data exports/backups — contains real participant/staff PII, never commit
+/backups
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

@@ -257,3 +257,241 @@ export interface OnboardingTrainingModule {
   assigned_date: string | null;
   completed_date: string | null;
 }
+
+// --- Phase 2 (Daily ops) ---
+
+export type ShiftStatus =
+  | "draft"
+  | "published"
+  | "offered"
+  | "accepted"
+  | "confirmed"
+  | "checked_in"
+  | "checked_out"
+  | "notes_submitted"
+  | "manager_reviewed"
+  | "payroll_ready"
+  | "completed"
+  | "cancelled";
+export type RecurrencePattern = "once" | "daily" | "weekly" | "fortnightly" | "monthly";
+export type RequestStatus = "pending" | "accepted" | "declined" | "cancelled";
+export type SessionStatus = "scheduled" | "in_progress" | "completed" | "cancelled";
+export type SessionApprovalStatus =
+  | "pending_approval"
+  | "approved"
+  | "rejected"
+  | "participant_confirmed"
+  | "participant_disputed";
+export type NoteTemplate = "core" | "soap" | "recovery";
+export type ParticipantMood = "positive" | "neutral" | "negative" | "anxious" | "excited";
+export type TaskPriority = "low" | "medium" | "high" | "urgent";
+export type TaskStatus = "pending" | "in_progress" | "completed" | "cancelled";
+export type MessagePriority = "normal" | "high" | "urgent";
+export type NotificationType =
+  | "compliance_expiry"
+  | "shift_assigned"
+  | "incident_reminder"
+  | "document_expiring"
+  | "general";
+export type NotificationPriority = "low" | "medium" | "high" | "critical";
+
+export interface ShiftAssignment {
+  id: string;
+  org_id: string;
+  participant_id: string;
+  support_worker_id: string;
+  backup_support_worker_id: string | null;
+  shift_date: string;
+  start_time: string;
+  end_time: string;
+  location: string | null;
+  support_type: string;
+  service_type: string | null;
+  required_skills: string[];
+  notes: string | null;
+  recurrence_pattern: RecurrencePattern;
+  recurrence_end_date: string | null;
+  status: ShiftStatus;
+  actual_start: string | null;
+  actual_end: string | null;
+  check_in_location: string | null;
+  check_out_location: string | null;
+  shift_notes_submitted: boolean;
+  hours_worked: number | null;
+  is_critical_support: boolean;
+  backup_required: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type NewShiftAssignment = Pick<
+  ShiftAssignment,
+  "participant_id" | "support_worker_id" | "shift_date" | "start_time" | "end_time" | "support_type"
+> &
+  Partial<
+    Omit<
+      ShiftAssignment,
+      | "id"
+      | "org_id"
+      | "participant_id"
+      | "support_worker_id"
+      | "shift_date"
+      | "start_time"
+      | "end_time"
+      | "support_type"
+      | "created_at"
+      | "updated_at"
+    >
+  >;
+
+export interface ShiftSwapRequest {
+  id: string;
+  org_id: string;
+  requester_support_worker_id: string;
+  requester_shift_id: string;
+  target_support_worker_id: string;
+  target_shift_id: string | null;
+  message: string | null;
+  status: RequestStatus;
+  responded_at: string | null;
+  response_note: string | null;
+  created_at: string;
+}
+
+export interface ShiftCoverRequest {
+  id: string;
+  org_id: string;
+  shift_id: string;
+  requester_support_worker_id: string;
+  request_type: "cover" | "swap";
+  target_support_worker_id: string | null;
+  swap_shift_id: string | null;
+  message: string | null;
+  status: RequestStatus;
+  created_at: string;
+}
+
+export interface StaffAvailability {
+  id: string;
+  org_id: string;
+  support_worker_id: string;
+  entry_type: "recurring" | "leave";
+  recurring_days: number[];
+  start_time: string | null;
+  end_time: string | null;
+  status: "available" | "unavailable" | "preferred";
+  leave_start_date: string | null;
+  leave_end_date: string | null;
+  leave_reason: string | null;
+  notes: string | null;
+  is_active: boolean;
+}
+
+export interface SupportSession {
+  id: string;
+  org_id: string;
+  participant_id: string;
+  shift_assignment_id: string | null;
+  support_worker_id: string;
+  service_date: string | null;
+  scheduled_start: string;
+  scheduled_end: string | null;
+  actual_start: string | null;
+  actual_end: string | null;
+  hours_of_support: number | null;
+  status: SessionStatus;
+  approval_status: SessionApprovalStatus;
+  admin_rejection_reason: string | null;
+  admin_approved_by: string | null;
+  admin_approved_date: string | null;
+  ndis_service_code: string | null;
+  ndis_service_name: string | null;
+  note_template: NoteTemplate;
+  support_provided: string | null;
+  goals_addressed: string | null;
+  participant_mood: ParticipantMood | null;
+  progress_notes: string | null;
+  incidents_reported: boolean;
+  medication_administered: boolean;
+  medication_notes: string | null;
+  location: string | null;
+  next_session_notes: string | null;
+  participant_signature: string | null;
+  soap_subjective: string | null;
+  soap_objective: string | null;
+  soap_assessment: string | null;
+  soap_plan: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type NewSupportSession = Pick<
+  SupportSession,
+  "participant_id" | "support_worker_id" | "scheduled_start"
+> &
+  Partial<
+    Omit<
+      SupportSession,
+      "id" | "org_id" | "participant_id" | "support_worker_id" | "scheduled_start" | "created_at" | "updated_at"
+    >
+  >;
+
+export interface Task {
+  id: string;
+  org_id: string;
+  title: string;
+  description: string | null;
+  participant_id: string | null;
+  assigned_to_support_worker_id: string;
+  assigned_by_profile_id: string | null;
+  due_date: string | null;
+  priority: TaskPriority;
+  status: TaskStatus;
+  notes: string | null;
+  escalated: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type NewTask = Pick<Task, "title" | "assigned_to_support_worker_id"> &
+  Partial<Omit<Task, "id" | "org_id" | "title" | "assigned_to_support_worker_id" | "created_at" | "updated_at">>;
+
+export interface TaskSubtask {
+  id: string;
+  task_id: string;
+  title: string;
+  completed: boolean;
+  position: number;
+}
+
+export interface Message {
+  id: string;
+  org_id: string;
+  sender_profile_id: string;
+  recipient_profile_id: string;
+  subject: string;
+  content: string;
+  is_read: boolean;
+  read_at: string | null;
+  participant_id: string | null;
+  priority: MessagePriority;
+  thread_id: string;
+  created_at: string;
+}
+
+export type NewMessage = Pick<Message, "recipient_profile_id" | "subject" | "content"> &
+  Partial<Pick<Message, "priority" | "participant_id" | "thread_id">>;
+
+export interface Notification {
+  id: string;
+  org_id: string;
+  profile_id: string;
+  message: string;
+  type: NotificationType;
+  priority: NotificationPriority;
+  read: boolean;
+  related_entity_type: string | null;
+  related_entity_id: string | null;
+  action_url: string | null;
+  created_at: string;
+}

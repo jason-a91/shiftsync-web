@@ -3,9 +3,10 @@ export type UserRole = "super_admin" | "admin" | "coordinator" | "staff" | "part
 export const ROLES: UserRole[] = ["super_admin", "admin", "coordinator", "staff", "participant"];
 
 // Keep this in sync with the `role_permissions` seed data in
-// supabase/migrations/0001_foundation.sql and 0002_people.sql — that table
-// is what RLS policies consult via has_permission(); this map is what the
-// app/UI layer consults via can(). Add a capability to both places together.
+// supabase/migrations/0001_foundation.sql, 0002_people.sql, and
+// 0003_daily_ops.sql — that table is what RLS policies consult via
+// has_permission(); this map is what the app/UI layer consults via can().
+// Add a capability to both places together.
 export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
   super_admin: [
     "organisations.manage",
@@ -14,6 +15,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
     "staff.manage",
     "intakes.manage",
     "onboarding.manage",
+    "shifts.manage",
+    "tasks.manage",
   ],
   admin: [
     "organisations.manage",
@@ -22,8 +25,17 @@ export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
     "staff.manage",
     "intakes.manage",
     "onboarding.manage",
+    "shifts.manage",
+    "tasks.manage",
   ],
-  coordinator: ["participants.manage", "staff.manage", "intakes.manage", "onboarding.manage"],
+  coordinator: [
+    "participants.manage",
+    "staff.manage",
+    "intakes.manage",
+    "onboarding.manage",
+    "shifts.manage",
+    "tasks.manage",
+  ],
   staff: [],
   participant: [],
 };

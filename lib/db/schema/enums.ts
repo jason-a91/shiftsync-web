@@ -102,3 +102,88 @@ export const trainingAssignmentStatus = pgEnum("training_assignment_status", [
   "completed",
   "required",
 ]);
+
+// --- Phase 2 (Daily ops) — see 0003_daily_ops.sql ---
+
+export const recurrencePattern = pgEnum("recurrence_pattern", [
+  "once",
+  "daily",
+  "weekly",
+  "fortnightly",
+  "monthly",
+]);
+export const shiftStatus = pgEnum("shift_status", [
+  "draft",
+  "published",
+  "offered",
+  "accepted",
+  "confirmed",
+  "checked_in",
+  "checked_out",
+  "notes_submitted",
+  "manager_reviewed",
+  "payroll_ready",
+  "completed",
+  "cancelled",
+]);
+export const smsLogType = pgEnum("sms_log_type", ["confirmation", "reminder"]);
+export const smsRecipientSource = pgEnum("sms_recipient_source", [
+  "participant",
+  "emergency_contact",
+  "none",
+]);
+export const smsLogStatus = pgEnum("sms_log_status", ["sent", "failed", "skipped"]);
+
+export const requestStatus = pgEnum("request_status", ["pending", "accepted", "declined", "cancelled"]);
+export const coverRequestType = pgEnum("cover_request_type", ["cover", "swap"]);
+
+export const availabilityEntryType = pgEnum("availability_entry_type", ["recurring", "leave"]);
+export const availabilityStatus = pgEnum("availability_status", [
+  "available",
+  "unavailable",
+  "preferred",
+]);
+export const leaveReason = pgEnum("leave_reason", [
+  "annual_leave",
+  "sick_leave",
+  "personal",
+  "training",
+  "other",
+]);
+
+export const sessionStatus = pgEnum("session_status", [
+  "scheduled",
+  "in_progress",
+  "completed",
+  "cancelled",
+]);
+export const sessionApprovalStatus = pgEnum("session_approval_status", [
+  "pending_approval",
+  "approved",
+  "rejected",
+  "participant_confirmed",
+  "participant_disputed",
+]);
+export const noteTemplate = pgEnum("note_template", ["core", "soap", "recovery"]);
+export const participantMood = pgEnum("participant_mood", [
+  "positive",
+  "neutral",
+  "negative",
+  "anxious",
+  "excited",
+]);
+
+export const taskPriority = pgEnum("task_priority", ["low", "medium", "high", "urgent"]);
+export const taskStatus = pgEnum("task_status", ["pending", "in_progress", "completed", "cancelled"]);
+
+export const messagePriority = pgEnum("message_priority", ["normal", "high", "urgent"]);
+
+export const notificationType = pgEnum("notification_type", [
+  "compliance_expiry",
+  "shift_assigned",
+  "incident_reminder",
+  "document_expiring",
+  "general",
+]);
+export const notificationPriority = pgEnum("notification_priority", ["low", "medium", "high", "critical"]);
+export const notificationMethod = pgEnum("notification_method", ["email", "push", "both"]);

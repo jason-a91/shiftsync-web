@@ -14,7 +14,18 @@ export interface NavSection {
 // app/(staff)/(<group>)/.
 export const NAV_SECTIONS: NavSection[] = [
   { label: "Platform", group: "platform", items: [{ label: "Organisations", href: "/organisations" }] },
-  { label: "Daily ops", group: "daily-ops", items: [{ label: "Dashboard", href: "/dashboard" }] },
+  {
+    label: "Daily ops",
+    group: "daily-ops",
+    items: [
+      { label: "Dashboard", href: "/dashboard" },
+      { label: "My workday", href: "/my-workday" },
+      { label: "Roster", href: "/roster" },
+      { label: "Shift notes", href: "/shift-notes" },
+      { label: "Tasks", href: "/tasks" },
+      { label: "Messages", href: "/messages" },
+    ],
+  },
   {
     label: "People",
     group: "people",
