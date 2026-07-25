@@ -1,8 +1,10 @@
 -- ShiftSync Phase 0: foundation schema, RBAC plumbing, and RLS.
 --
--- Manual dashboard step required after applying this migration:
--- Authentication -> Hooks -> enable "Custom Access Token" hook and point it
--- at public.custom_access_token_hook. This can't be configured from SQL.
+-- NOTE: this file originally required a manual dashboard step (enabling a
+-- Custom Access Token Auth Hook pointing at custom_access_token_hook below).
+-- That dependency was removed in 0006_drop_auth_hook_dependency.sql — no
+-- dashboard configuration is needed. custom_access_token_hook is defined
+-- here but unused; kept in case a later phase wants it.
 
 create extension if not exists pgcrypto;
 
