@@ -10,9 +10,10 @@ export default async function PendingApprovalPage() {
 
   if (!user) redirect("/login");
 
+  // Explicit FK name required — see the comment in proxy.ts.
   const { data: profile } = await supabase
     .from("profiles")
-    .select("organisations(name, status)")
+    .select("organisations!profiles_org_id_fkey(name, status)")
     .eq("id", user.id)
     .maybeSingle();
 

@@ -38,7 +38,9 @@ export default async function StaffHoursPage({
 
   const { data: shifts, error } = await supabase
     .from("shift_assignments")
-    .select("support_worker_id, hours_worked, actual_start, actual_end, start_time, end_time, support_workers(id, name)")
+    .select(
+      "support_worker_id, hours_worked, actual_start, actual_end, start_time, end_time, support_workers!shift_assignments_support_worker_id_fkey(id, name)"
+    )
     .eq("status", "completed")
     .gte("shift_date", from)
     .lte("shift_date", to)

@@ -18,11 +18,21 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  const { data: profile } = await supabase
+  // Explicit FK name required: profiles<->organisations has two relationships
+  // (profiles.org_id -> organisations.id, and organisations.approved_by ->
+  // profiles.id), so PostgREST can't infer which one to embed without it.
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("role, org_id, organisations(status)")
+    .select("role, org_id, organisations!profiles_org_id_fkey(status)")
     .eq("id", user.id)
     .maybeSingle();
+
+  if (profileError) {
+    console.error("proxy: failed to load profile", profileError);
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    return NextResponse.redirect(url);
+  }
 
   const role = (profile?.role ?? null) as UserRole | null;
   const orgRecord = profile?.organisations as { status?: string } | { status?: string }[] | null;

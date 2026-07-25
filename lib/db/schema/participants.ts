@@ -59,6 +59,14 @@ export const participantStaffAccess = pgTable(
     profileId: uuid("profile_id")
       .notNull()
       .references(() => profiles.id, { onDelete: "cascade" }),
+    // Denormalized from participants.org_id by a trigger (see
+    // 0005_fix_participant_staff_access_rls.sql) — its own SELECT policy
+    // needs this to avoid querying participants directly, which caused
+    // RLS infinite recursion (participants' policy queries this table, and
+    // this table's original policy queried participants right back).
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organisations.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [primaryKey({ columns: [table.participantId, table.profileId] })]
