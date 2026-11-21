@@ -223,3 +223,7 @@ export const xeroConnectionStatus = pgEnum("xero_connection_status", [
 ]);
 export const xeroLineAmountType = pgEnum("xero_line_amount_type", ["Exclusive", "Inclusive", "NoTax"]);
 export const xeroInvoiceStatus = pgEnum("xero_invoice_status", ["DRAFT", "SUBMITTED", "AUTHORISED"]);
+
+// --- Phase 7 (Organisation documents) — see 0007_documents.sql ---
+
+export const documentType = pgEnum("document_type", ["form", "policy", "procedure", "evidence", "other"]);

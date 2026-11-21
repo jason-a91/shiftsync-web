@@ -19,6 +19,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
     "billing.manage",
     "timesheets.manage",
     "expenses.manage",
+    "documents.manage",
   ],
   admin: [
     "organisations.manage",
@@ -32,6 +33,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
     "billing.manage",
     "timesheets.manage",
     "expenses.manage",
+    "documents.manage",
   ],
   coordinator: [
     "participants.manage",
@@ -43,6 +45,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
     "billing.manage",
     "timesheets.manage",
     "expenses.manage",
+    "documents.manage",
   ],
   staff: [],
   participant: [],

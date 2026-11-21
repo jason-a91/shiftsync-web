@@ -54,7 +54,7 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "Organisation",
     group: "organisation",
     items: [
-      { label: "Documents", href: "/documents" },
+      { label: "File repository", href: "/documents" },
       { label: "Users & access", href: "/users" },
     ],
   },

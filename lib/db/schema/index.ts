@@ -14,3 +14,4 @@ export * from "./billing";
 export * from "./timesheets";
 export * from "./expenses";
 export * from "./xero";
+export * from "./documents";

@@ -637,3 +637,24 @@ export type NewExpenseClaim = Pick<
       "id" | "org_id" | "submitter_support_worker_id" | "expense_type" | "description" | "expense_date" | "created_at" | "updated_at"
     >
   >;
+
+// --- Phase 7: Documents (File Repository) ---
+
+export type DocumentType = "form" | "policy" | "procedure" | "evidence" | "other";
+
+export interface OrgDocument {
+  id: string;
+  org_id: string;
+  title: string;
+  description: string | null;
+  doc_type: DocumentType;
+  category: string;
+  version: string;
+  storage_path: string;
+  file_name: string;
+  file_size: number | null;
+  mime_type: string | null;
+  uploaded_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
