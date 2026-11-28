@@ -1,0 +1,45 @@
+study:
+  id: microplastics_asd_prenatal
+  title: Which prenatally-active autism genes could microplastic exposure plausibly disrupt?
+  question: >
+    Among curated autism-associated genes (SFARI Gene) that are expressed in the developing human
+    cortex, which are also reported to be targets (especially decreased expression/activity) of
+    microplastic particles or of chemicals that leach from plastics (bisphenols, phthalates, styrene)?
+  hypothesis_type: hypothesis-generating (database mining; no causal claim)
+random_seed: 20260101
+organisms: [9606, 10090, 10116]     # human, mouse, rat (rodent genes mapped by symbol)
+# Exposure panels. Names must match CTD chemical names (case-insensitive).
+exposures:
+  direct_particles:      # plastic particles themselves; evidence is sparse and mostly nanoplastic omics
+    - Microplastics
+    - Polystyrenes
+    - Polyethylene
+    - Polyvinyl Chloride
+    - Polypropylenes
+  additives_monomers:    # chemicals that leach from / are building blocks of plastics
+    - bisphenol A
+    - bisphenol S
+    - bisphenol F
+    - Diethylhexyl Phthalate
+    - Dibutyl Phthalate
+    - butylbenzyl phthalate
+    - diisononyl phthalate
+    - mono-(2-ethylhexyl)phthalate
+    - diethyl phthalate
+    - Styrene
+    - tetrabromobisphenol A
+    - nonylphenol
+development:
+  cortex_regions: [DFC, VFC, MFC, OFC, M1C, S1C, IPC, A1C, STC, ITC, V1C, M1C-S1C, Ocx, PCx, TCx]
+  prenatal_min_rpkm: 1.0
+statistics:
+  null_draws: 2000
+  min_null_chem_genes: 20
+  asd_tiers: {sfari_score1: 1, sfari_score_le2: 2, sfari_all: 3}   # max score included (3 also adds unscored/syndromic)
+systems:
+  string_min_score: 700
+  max_network_genes: 150
+literature:
+  max_gene_queries: 40
+  direct_query: '(microplastic*[tiab] OR nanoplastic*[tiab] OR "polystyrene nanoparticle*"[tiab] OR "polystyrene microsphere*"[tiab]) AND (autis*[tiab] OR neurodevelopment*[tiab] OR "prenatal exposure"[tiab] OR placent*[tiab] OR fetal[tiab] OR gestation*[tiab])'
+  autism_query: '(microplastic*[tiab] OR nanoplastic*[tiab] OR "polystyrene nanoparticle*"[tiab] OR "polystyrene microsphere*"[tiab]) AND (autis*[tiab] OR "ASD"[tiab])'
