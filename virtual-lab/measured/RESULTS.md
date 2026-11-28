@@ -60,7 +60,7 @@ Signed statistic = mean percentile rank of the signed DE statistic for SFARI 1-2
 | GSE102849 | BPA | -1.3 | +1.3 | n.s. | n.s. |
 ("min" = no control set was as extreme; p is limited by the number of control sets, so these are floor values, not precise.)
 
-Neuronal control sets shift the same way but 3-5x less, so part of the effect is generic neuronal / cell-state change and part is SFARI-specific. Gene length is a real confounder (SFARI median exon length 6,971 vs 3,807 bp) and accounts for roughly 40-50% of the effect sizes, but not the direction.
+Neuronal control sets shift the same way but 3-5x less, so part of the effect is generic neuronal / cell-state change and part is SFARI-specific. Gene length is a real confounder (SFARI median exon length 6,971 vs 3,807 bp) and accounts for roughly a third to a half of the effect sizes (e.g., 17.1 to 8.9, -12.4 to -8.3), but not the direction.
 
 **This analysis was designated exploratory in the protocol and parts of it were added after the confirmatory results.** It must not be presented as confirmed.
 
