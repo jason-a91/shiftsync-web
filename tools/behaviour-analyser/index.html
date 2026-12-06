@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Behaviour Analyser</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1c2430;--mute:#6b7685;--line:#dde1e7;--acc:#2563eb}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,Segoe UI,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:#fff;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0}
+.badge{font-size:12px;color:#166534;background:#dcfce7;padding:2px 8px;border-radius:99px}
+main{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);gap:14px;padding:14px;max-width:1500px;margin:auto}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:14px}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin:0 0 8px}
+button,select,input,textarea{font:inherit}
+button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:5px 10px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.sm{padding:2px 7px;font-size:12px}
+input[type=text],input[type=number],select,textarea{border:1px solid var(--line);border-radius:6px;padding:4px 7px;background:#fff}
+#drop{border:2px dashed var(--line);border-radius:10px;padding:40px;text-align:center;color:var(--mute)}
+#drop.over{border-color:var(--acc);background:#eff6ff}
+video{width:100%;max-height:52vh;background:#000;border-radius:8px;display:block}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.time{font-variant-numeric:tabular-nums;font-weight:600}
+.bbtn{display:flex;align-items:center;gap:6px;border-left:6px solid var(--c);padding:6px 10px}
+.bbtn.on{background:var(--c);color:#fff}
+.bbtn kbd{background:#0001;border-radius:4px;padding:0 5px;font-size:12px}
+.bbtn.on kbd{background:#fff3}
+canvas{width:100%;display:block;cursor:pointer;border-radius:6px;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{color:var(--mute);font-weight:600;font-size:12px}
+tr.sel{background:#eff6ff}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+.scroll{max-height:300px;overflow:auto}
+.hint{color:var(--mute);font-size:12px}
+td input[type=text]{width:100%;min-width:60px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Behaviour Analyser</h1>
+  <span class="badge">Private: video stays on this computer</span>
+  <span style="flex:1"></span>
+  <button id="btnExportCsv">Export log (CSV)</button>
+  <button id="btnExportSum">Export summary (CSV)</button>
+  <button id="btnSaveJson">Save session</button>
+  <button id="btnLoadJson">Load session</button>
+  <input type="file" id="fileJson" accept=".json" hidden>
+</header>
+<main>
+<section>
+  <div class="card">
+    <div id="drop">Drop a video snippet here, or <button id="btnPick" class="pri">choose a file</button>
+      <input type="file" id="fileVideo" accept="video/*" hidden>
+      <div class="hint" style="margin-top:6px">MP4 / WebM / MOV (H.264) play in most browsers.</div></div>
+    <div id="player" hidden>
+      <video id="vid" controls playsinline></video>
+      <div class="row">
+        <button id="bPlay">Play/Pause (Space)</button>
+        <button id="bBack">-1s (←)</button><button id="bFwd">+1s (→)</button>
+        <button id="bFrameB">-1 frame (,)</button><button id="bFrameF">+1 frame (.)</button>
+        <label>Speed <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>1.5</option><option>2</option></select></label>
+        <span class="time" id="clock">0.00 / 0.00</span>
+      </div>
+      <div class="row">
+        <span>Analysis window:</span>
+        <button id="bIn">Set start [</button><button id="bOut">Set end ]</button>
+        <button id="bResetWin">Whole video</button>
+        <label><input type="checkbox" id="loopWin"> Loop window</label>
+        <span class="time" id="winLbl"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Code behaviours</h2>
+    <div class="hint" style="margin-bottom:6px">Press a behaviour's key while the video plays. <b>Event</b> = logs an instance (frequency). <b>Duration</b> = press once to start, again to stop.</div>
+    <div class="row" id="bbar" style="margin-top:0"></div>
+    <div class="row">
+      <label>Antecedent <input type="text" id="curAnt" list="antList" placeholder="what happened just before" size="22"></label>
+      <label>Consequence <input type="text" id="curCon" list="conList" placeholder="response / outcome" size="22"></label>
+      <datalist id="antList"></datalist><datalist id="conList"></datalist>
+    </div>
+    <div class="hint">Antecedent/consequence text is attached to the next behaviour you log (ABC data). Edit any row afterwards in the log.</div>
+  </div>
+
+  <div class="card">
+    <h2>Timeline <span class="hint">(click to jump)</span></h2>
+    <canvas id="tl" height="10"></canvas>
+  </div>
+</section>
+
+<section>
+  <div class="card">
+    <h2>Summary (analysis window)</h2>
+    <label>Interval size (s) for % intervals: <input type="number" id="ivl" value="10" min="1" style="width:70px"></label>
+    <div class="scroll"><table id="sumTbl"></table></div>
+  </div>
+  <div class="card">
+    <h2>Behaviour definitions</h2>
+    <div class="scroll"><table id="defTbl"></table></div>
+    <div class="row"><button id="bAddDef">+ Add behaviour</button><button id="bResetDefs">Reset to examples</button></div>
+    <div class="hint">Replace the examples with the operational definitions used in your plan.</div>
+  </div>
+  <div class="card">
+    <h2>Log</h2>
+    <div class="scroll" style="max-height:340px"><table id="logTbl"></table></div>
+    <div class="row"><button id="bClear">Clear log</button></div>
+  </div>
+</section>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const vid=$('vid');
+const COLORS=['#2563eb','#dc2626','#16a34a','#d97706','#7c3aed','#0891b2','#be185d','#65a30d'];
+const EXAMPLE=[
+ {name:'Verbal aggression',key:'1',type:'event'},
+ {name:'Physical aggression',key:'2',type:'event'},
+ {name:'Self-injury',key:'3',type:'event'},
+ {name:'Property destruction',key:'4',type:'event'},
+ {name:'Elopement',key:'5',type:'duration'},
+ {name:'Crying / distress',key:'6',type:'duration'},
+ {name:'On-task engagement',key:'7',type:'duration'},
+];
+let defs=[],events=[],win={in:0,out:0},fileKey='',fileName='',nid=1,sel=null;
+
+function mkDefs(a){defs=a.map((d,i)=>({id:'b'+(i+1),color:COLORS[i%COLORS.length],...d}))}
+mkDefs(EXAMPLE);
+
+const fmt=t=>{if(t==null)return'';const m=Math.floor(t/60);return m+':'+(t-m*60).toFixed(2).padStart(5,'0')};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const def=id=>defs.find(d=>d.id===id)||{name:'(deleted)',color:'#888',type:'event'};
+const dur=()=>vid.duration||0;
+
+/* ---------- persistence ---------- */
+const LS={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
+function save(){if(!fileKey)return;LS.set('ba:'+fileKey,JSON.stringify({defs,events,win}));LS.set('ba:defs',JSON.stringify(defs))}
+function loadSaved(){
+  const d=LS.get('ba:defs');if(d)try{defs=JSON.parse(d)}catch{}
+  const s=LS.get('ba:'+fileKey);
+  if(s)try{const o=JSON.parse(s);defs=o.defs;events=o.events;win=o.win}catch{}
+  nid=events.reduce((m,e)=>Math.max(m,e.id),0)+1;
+}
+
+/* ---------- video ---------- */
+function openVideo(f){
+  if(!f)return;
+  fileName=f.name;fileKey=f.name+'|'+f.size;
+  vid.src=URL.createObjectURL(f);
+  events=[];win={in:0,out:0};loadSaved();
+  $('drop').hidden=true;$('player').hidden=false;
+}
+vid.onloadedmetadata=()=>{if(!win.out||win.out>dur())win.out=dur();renderAll()};
+vid.ontimeupdate=()=>{
+  if($('loopWin').checked&&vid.currentTime>=win.out){vid.currentTime=win.in}
+  tick();
+};
+function tick(){$('clock').textContent=fmt(vid.currentTime)+' / '+fmt(dur());drawTL()}
+$('btnPick').onclick=()=>$('fileVideo').click();
+$('fileVideo').onchange=e=>openVideo(e.target.files[0]);
+['dragover','dragenter'].forEach(n=>document.addEventListener(n,e=>{e.preventDefault();$('drop').classList.add('over')}));
+['dragleave','drop'].forEach(n=>document.addEventListener(n,e=>{e.preventDefault();$('drop').classList.remove('over')}));
+document.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f&&f.type.startsWith('video'))openVideo(f)});
+const seek=d=>{vid.currentTime=Math.max(0,Math.min(dur(),vid.currentTime+d))};
+$('bPlay').onclick=()=>vid.paused?vid.play():vid.pause();
+$('bBack').onclick=()=>seek(-1);$('bFwd').onclick=()=>seek(1);
+$('bFrameB').onclick=()=>{vid.pause();seek(-1/25)};$('bFrameF').onclick=()=>{vid.pause();seek(1/25)};
+$('speed').onchange=e=>vid.playbackRate=+e.target.value;
+$('bIn').onclick=setIn;$('bOut').onclick=setOut;
+function setIn(){win.in=Math.min(vid.currentTime,win.out||dur());save();renderAll()}
+function setOut(){win.out=Math.max(vid.currentTime,win.in);save();renderAll()}
+$('bResetWin').onclick=()=>{win={in:0,out:dur()};save();renderAll()};
+
+/* ---------- coding ---------- */
+function openState(bid){return events.find(e=>e.bid===bid&&e.end==null&&def(bid).type==='duration')}
+function code(bid){
+  if(!vid.src)return;
+  const d=def(bid),t=+vid.currentTime.toFixed(3),o=openState(bid);
+  if(o){o.end=Math.max(t,o.start)}
+  else{
+    events.push({id:nid++,bid,start:t,end:d.type==='duration'?null:t,ant:$('curAnt').value.trim(),con:$('curCon').value.trim(),note:''});
+    $('curAnt').value='';$('curCon').value='';
+  }
+  save();renderAll();
+}
+document.addEventListener('keydown',e=>{
+  const tag=(e.target.tagName||'').toLowerCase();
+  if(tag==='input'||tag==='textarea'||tag==='select')return;
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=e.key.toLowerCase();
+  const d=defs.find(x=>x.key&&x.key.toLowerCase()===k);
+  if(d){e.preventDefault();code(d.id);return}
+  if(k===' '){e.preventDefault();$('bPlay').click()}
+  else if(k==='arrowleft'){e.preventDefault();seek(e.shiftKey?-5:-1)}
+  else if(k==='arrowright'){e.preventDefault();seek(e.shiftKey?5:1)}
+  else if(k===','){$('bFrameB').click()}else if(k==='.'){$('bFrameF').click()}
+  else if(k==='['){setIn()}else if(k===']'){setOut()}
+});
+
+/* ---------- analysis ---------- */
+function clipped(){
+  const a=win.in,b=win.out||dur(),now=vid.currentTime||0;
+  return events.map(e=>{
+    const end=e.end==null?Math.max(now,e.start):e.end;
+    return {...e,s:Math.max(e.start,a),f:Math.min(end,b),inside:e.start<=b&&end>=a};
+  }).filter(e=>e.inside);
+}
+function summary(){
+  const a=win.in,b=win.out||dur(),L=Math.max(b-a,0.001),iv=Math.max(1,+$('ivl').value||10);
+  const nI=Math.ceil(L/iv),ev=clipped();
+  return defs.map(d=>{
+    const es=ev.filter(e=>e.bid===d.id).sort((x,y)=>x.s-y.s);
+    const total=d.type==='duration'?es.reduce((s,e)=>s+(e.f-e.s),0):0;
+    const hit=new Set();
+    es.forEach(e=>{const i0=Math.floor((e.s-a)/iv),i1=Math.floor((Math.max(e.f-a-1e-9,e.s-a))/iv);for(let i=i0;i<=i1;i++)hit.add(i)});
+    return {d,count:es.length,rate:es.length/(L/60),total,pctTime:total/L*100,mean:d.type==='duration'&&es.length?total/es.length:null,
+      latency:es.length?es[0].s-a:null,pctIvl:hit.size/nI*100,L};
+  });
+}
+
+/* ---------- rendering ---------- */
+function renderAll(){renderBar();renderDefs();renderLog();renderSum();renderLists();drawTL();tick();
+  $('winLbl').textContent=fmt(win.in)+' – '+fmt(win.out||dur())+'  ('+((win.out||dur())-win.in).toFixed(1)+'s)'}
+function renderBar(){
+  $('bbar').innerHTML='';
+  defs.forEach(d=>{
+    const b=document.createElement('button');
+    b.className='bbtn'+(openState(d.id)?' on':'');b.style.setProperty('--c',d.color);
+    b.innerHTML=`<kbd>${esc(d.key||'–')}</kbd> ${esc(d.name)} <span class="hint" style="color:inherit">${d.type==='duration'?'⏱':'+1'}</span>`;
+    b.onclick=()=>code(d.id);$('bbar').appendChild(b);
+  });
+}
+function renderDefs(){
+  const t=$('defTbl');
+  t.innerHTML='<tr><th></th><th>Name</th><th>Key</th><th>Type</th><th></th></tr>';
+  defs.forEach((d,i)=>{
+    const r=t.insertRow();
+    r.innerHTML=`<td><input type="color" value="${d.color}"></td><td><input type="text" value="${esc(d.name)}"></td>
+    <td><input type="text" value="${esc(d.key)}" maxlength="1" style="width:34px"></td>
+    <td><select><option value="event"${d.type==='event'?' selected':''}>Event</option><option value="duration"${d.type==='duration'?' selected':''}>Duration</option></select></td>
+    <td><button class="sm">✕</button></td>`;
+    const [c,n,k,ty,x]=[...r.querySelectorAll('input,select,button')];
+    c.onchange=()=>{d.color=c.value;save();renderAll()};
+    n.onchange=()=>{d.name=n.value;save();renderAll()};
+    k.onchange=()=>{d.key=k.value;save();renderAll()};
+    ty.onchange=()=>{d.type=ty.value;save();renderAll()};
+    x.onclick=()=>{if(confirm('Remove "'+d.name+'" and its logged entries?')){events=events.filter(e=>e.bid!==d.id);defs.splice(i,1);save();renderAll()}};
+  });
+}
+$('bAddDef').onclick=()=>{defs.push({id:'b'+Date.now(),color:COLORS[defs.length%COLORS.length],name:'New behaviour',key:'',type:'event'});save();renderAll()};
+$('bResetDefs').onclick=()=>{if(confirm('Reset definitions to examples? Existing log entries will be orphaned.')){mkDefs(EXAMPLE);save();renderAll()}};
+
+function renderLog(){
+  const t=$('logTbl');
+  t.innerHTML='<tr><th>Start</th><th>End</th><th>Behaviour</th><th>Antecedent</th><th>Consequence</th><th>Note</th><th></th></tr>';
+  [...events].sort((a,b)=>a.start-b.start).forEach(e=>{
+    const d=def(e.bid),r=t.insertRow();if(e.id===sel)r.className='sel';
+    r.innerHTML=`<td><a href="#" class="go">${fmt(e.start)}</a></td>
+    <td>${d.type==='duration'?(e.end==null?'<i>open</i>':fmt(e.end)):'–'}</td>
+    <td><span class="dot" style="background:${d.color}"></span>${esc(d.name)}</td>
+    <td><input type="text" value="${esc(e.ant)}"></td><td><input type="text" value="${esc(e.con)}"></td>
+    <td><input type="text" value="${esc(e.note)}"></td><td><button class="sm">✕</button></td>`;
+    const ins=r.querySelectorAll('input');
+    ins[0].onchange=()=>{e.ant=ins[0].value;save();renderLists()};
+    ins[1].onchange=()=>{e.con=ins[1].value;save();renderLists()};
+    ins[2].onchange=()=>{e.note=ins[2].value;save()};
+    r.querySelector('.go').onclick=ev=>{ev.preventDefault();sel=e.id;vid.currentTime=Math.max(0,e.start-2);renderLog()};
+    r.querySelector('button').onclick=()=>{events=events.filter(x=>x!==e);save();renderAll()};
+  });
+}
+$('bClear').onclick=()=>{if(confirm('Delete all logged entries for this video?')){events=[];save();renderAll()}};
+function renderLists(){
+  const u=k=>[...new Set(events.map(e=>e[k]).filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
+  $('antList').innerHTML=u('ant');$('conList').innerHTML=u('con');
+}
+function renderSum(){
+  const t=$('sumTbl'),S=summary();
+  t.innerHTML='<tr><th>Behaviour</th><th>Count</th><th>Per min</th><th>Total s</th><th>% time</th><th>Mean s</th><th>Latency</th><th>% intervals</th></tr>';
+  S.forEach(s=>{
+    const r=t.insertRow(),f=(v,n=1)=>v==null?'–':v.toFixed(n),dd=s.d.type==='duration';
+    r.innerHTML=`<td><span class="dot" style="background:${s.d.color}"></span>${esc(s.d.name)}</td><td>${s.count}</td><td>${f(s.rate)}</td>
+    <td>${dd?f(s.total):'–'}</td><td>${dd?f(s.pctTime):'–'}</td><td>${f(s.mean)}</td><td>${s.latency==null?'–':fmt(s.latency)}</td><td>${f(s.pctIvl,0)}%</td>`;
+  });
+}
+$('ivl').onchange=renderSum;
+
+/* timeline */
+function drawTL(){
+  const c=$('tl'),rowH=22,pad=16,n=Math.max(defs.length,1);
+  const w=c.clientWidth||600,dpr=devicePixelRatio||1,h=n*rowH+pad*2;
+  c.style.height=h+'px';c.width=w*dpr;c.height=h*dpr;
+  const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+  const D=dur()||1,X=t=>t/D*w;
+  g.fillStyle='#eef1f5';g.fillRect(X(win.in),0,X((win.out||D))-X(win.in),h);
+  g.font='11px system-ui';
+  defs.forEach((d,i)=>{
+    const y=pad+i*rowH;g.fillStyle='#0000000d';g.fillRect(0,y+rowH-1,w,1);
+    g.fillStyle=d.color;
+    events.filter(e=>e.bid===d.id).forEach(e=>{
+      const end=e.end==null?vid.currentTime:e.end;
+      if(d.type==='duration')g.fillRect(X(e.start),y+4,Math.max(2,X(end)-X(e.start)),rowH-9);
+      else{g.beginPath();g.arc(X(e.start),y+rowH/2,5,0,7);g.fill()}
+    });
+    g.fillStyle='#6b7685';g.fillText(d.name,4,y+11);
+  });
+  g.fillStyle='#0f172a';g.fillRect(X(vid.currentTime||0)-1,0,2,h);
+  g.fillStyle='#6b7685';[0,.25,.5,.75,1].forEach(f=>g.fillText(fmt(D*f),Math.min(w-40,f*w+2),h-3));
+}
+$('tl').onclick=e=>{const r=e.target.getBoundingClientRect();vid.currentTime=(e.clientX-r.left)/r.width*dur()};
+addEventListener('resize',drawTL);
+
+/* ---------- export / import ---------- */
+function download(name,text,type){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();
+}
+const csv=rows=>rows.map(r=>r.map(v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')).join('\r\n');
+const base=()=>(fileName||'video').replace(/\.[^.]+$/,'');
+$('btnExportCsv').onclick=()=>{
+  const rows=[['video','behaviour','type','start_s','end_s','duration_s','antecedent','consequence','note']];
+  [...events].sort((a,b)=>a.start-b.start).forEach(e=>{const d=def(e.bid);
+    rows.push([fileName,d.name,d.type,e.start.toFixed(2),e.end==null?'':e.end.toFixed(2),d.type==='duration'&&e.end!=null?(e.end-e.start).toFixed(2):'',e.ant,e.con,e.note])});
+  download(base()+'-log.csv',csv(rows),'text/csv');
+};
+$('btnExportSum').onclick=()=>{
+  const rows=[['video','window_start_s','window_end_s','behaviour','type','count','per_min','total_s','pct_time','mean_s','latency_s','pct_intervals','interval_s']];
+  summary().forEach(s=>rows.push([fileName,win.in.toFixed(2),(win.out||dur()).toFixed(2),s.d.name,s.d.type,s.count,s.rate.toFixed(2),
+    s.d.type==='duration'?s.total.toFixed(2):'',s.d.type==='duration'?s.pctTime.toFixed(1):'',s.mean==null?'':s.mean.toFixed(2),s.latency==null?'':s.latency.toFixed(2),s.pctIvl.toFixed(0),$('ivl').value]));
+  download(base()+'-summary.csv',csv(rows),'text/csv');
+};
+$('btnSaveJson').onclick=()=>download(base()+'-session.json',JSON.stringify({fileName,defs,events,win},null,2),'application/json');
+$('btnLoadJson').onclick=()=>$('fileJson').click();
+$('fileJson').onchange=async e=>{
+  try{const o=JSON.parse(await e.target.files[0].text());defs=o.defs;events=o.events;win=o.win;nid=events.reduce((m,x)=>Math.max(m,x.id),0)+1;save();renderAll()}
+  catch{alert('Could not read that session file.')}
+  e.target.value='';
+};
+renderAll();
+</script>
+</body>
+</html>
