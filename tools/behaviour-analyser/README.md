@@ -64,6 +64,20 @@ behaviour (what was counted, how often, when, what usually came before and after
   and go only into the file you download, never to Claude. They show the person and surroundings and are not
   blurred, so you are asked to confirm each time and the report's notes change to say it contains pictures.
 
+## Function of behaviour (QABF)
+
+The **Function of behaviour (QABF)** card holds the 25-question Questions About Behavioral Function
+(Paclawskyj et al., 2000) for each behaviour. A person who knows the individual well picks a behaviour, types
+who is rating (optional) and answers each question X (doesn't apply), 0 (never), 1 (rarely), 2 (some) or
+3 (often). The card scores the five groups (Attention, Escape, Non-social, Physical, Tangible; 5 questions each,
+0 to 15) and draws a bar chart. Items marked X are left out of the total, and the card says when totals are
+incomplete or not directly comparable. It deliberately gives no diagnostic cut-offs.
+
+- Answers are saved with the video's session (browser storage, Save session JSON) and exported with **Export QABF (CSV)**.
+- Both reports gain a section for each behaviour that has answers: the parent version has the bar chart and
+  plain-language meanings, the staff version adds the full question table.
+- It is an informant screening tool, not a diagnosis, and does not replace observation or a functional assessment.
+
 ## Branding
 
 The department logo (a redesigned vector version) is in `assets/logo.svg` (full lockup) and

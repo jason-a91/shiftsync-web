@@ -190,6 +190,19 @@ progress{width:160px}
     <div class="scroll" style="max-height:340px"><table id="logTbl"></table></div>
     <div class="row"><button id="bAcceptAll">Accept all AI</button><button id="bRejectAll">Reject all AI</button><button id="bClear">Clear log</button></div>
   </div>
+  <div class="card" id="qCard">
+    <h2>Function of behaviour (QABF) <span class="hint">Questions About Behavioral Function, Paclawskyj et al. (2000)</span></h2>
+    <div class="hint">For the person who knows the individual well (clinician, parent/carer or staff) to complete, one behaviour at a time. Rate how often the behaviour happens in each situation. It is an informant screening tool, not a diagnosis, and it does not replace direct observation or a functional assessment.</div>
+    <div class="row">
+      <label>Behaviour <select id="qBid"></select></label>
+      <label>Rated by <input type="text" id="qWho" size="22" maxlength="60" placeholder="name or role (optional)"></label>
+      <button class="sm" id="qClear">Clear these answers</button>
+      <button class="sm" id="qCsv">Export QABF (CSV)</button>
+    </div>
+    <div class="hint"><b>X</b> = doesn't apply · <b>0</b> = never · <b>1</b> = rarely · <b>2</b> = some · <b>3</b> = often. Rate how often each really happens, not what you think a good answer would be.</div>
+    <div class="scroll" style="max-height:420px"><table id="qTbl"></table></div>
+    <div id="qRes" style="margin-top:10px"></div>
+  </div>
 </section>
 </main>
 
@@ -216,7 +229,7 @@ const EXAMPLE=[
  {name:'Pacing',key:'0',type:'duration',definition:'Walking back and forth repeatedly over the same short path or area, without a task-related purpose.'},
  {name:'Task refusal',key:'r',type:'duration',definition:'Not starting or stopping a requested task or demand, for example saying no, turning away, pushing materials away, or ignoring the instruction. Lasts from the request until the person starts the task or the demand is dropped.'},
 ];
-let defs=[],events=[],win={in:0,out:0},fileKey='',fileName='',nid=1,sel=null,curFile=null;
+let defs=[],events=[],win={in:0,out:0},fileKey='',fileName='',nid=1,sel=null,curFile=null,qabf={};
 
 function mkDefs(a){defs=a.map((d,i)=>({id:'b'+(i+1),color:COLORS[i%COLORS.length],definition:'',...d}))}
 const fixDefs=()=>defs.forEach(d=>{if(d.definition==null)d.definition=''});
@@ -231,7 +244,7 @@ const dur=()=>vid.duration||0;
 
 /* ---------- persistence ---------- */
 const LS={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
-function save(){if(!fileKey)return;LS.set('ba:'+fileKey,JSON.stringify({v:DEFS_V,defs,events,win}));LS.set('ba:defs',JSON.stringify(defs));LS.set('ba:defsV',String(DEFS_V))}
+function save(){if(!fileKey)return;LS.set('ba:'+fileKey,JSON.stringify({v:DEFS_V,defs,events,win,q:qabf}));LS.set('ba:defs',JSON.stringify(defs));LS.set('ba:defsV',String(DEFS_V))}
 // Setups saved before version 2 lack the newer example behaviours; add them once, never overwriting existing ones.
 const DEFS_V=3,NEW_BY_V={2:['Floor dropping','Jumping','Pacing'],3:['Task refusal']};
 function mergeV2(from=1){
@@ -242,9 +255,10 @@ function mergeV2(from=1){
   });
 }
 function loadSaved(){
+  qabf={};
   const d=LS.get('ba:defs');if(d)try{defs=JSON.parse(d);const dv=+LS.get('ba:defsV')||1;if(dv<DEFS_V)mergeV2(dv)}catch{}
   const s=LS.get('ba:'+fileKey);
-  if(s)try{const o=JSON.parse(s);defs=o.defs;events=o.events;win=o.win;if((o.v||1)<DEFS_V)mergeV2(o.v||1)}catch{}
+  if(s)try{const o=JSON.parse(s);defs=o.defs;events=o.events;win=o.win;qabf=o.q||{};if((o.v||1)<DEFS_V)mergeV2(o.v||1)}catch{}
   fixDefs();fixEvents();nid=events.reduce((m,e)=>Math.max(m,e.id),0)+1;
 }
 
@@ -325,7 +339,7 @@ function summary(){
 }
 
 /* ---------- rendering ---------- */
-function renderAll(){renderCharts();motionSummary();audioSummary();renderSpeech();renderBar();renderDefs();renderLog();renderSum();renderLists();drawTL();tick();
+function renderAll(){renderCharts();motionSummary();audioSummary();renderSpeech();renderBar();renderDefs();renderLog();renderSum();renderLists();renderQabf();drawTL();tick();
   $('winLbl').textContent=fmt(win.in)+' – '+fmt(win.out||dur())+'  ('+((win.out||dur())-win.in).toFixed(1)+'s)'}
 function renderBar(){
   $('bbar').innerHTML='';
@@ -456,6 +470,79 @@ function drawTL(c=$('tl'),ex=false){
 $('tl').onclick=e=>{const r=e.target.getBoundingClientRect();vid.currentTime=(e.clientX-r.left)/r.width*dur()};
 addEventListener('resize',()=>{drawTL();renderCharts()});
 
+/* ---------- QABF: function of behaviour (informant rating) ---------- */
+const QI=['Engages in the behaviour to get attention.','Engages in the behaviour to escape work or learning situations.','Engages in the behaviour as a form of "self-stimulation".','Engages in the behaviour because he/she is in pain.','Engages in the behaviour to get access to items such as preferred toys, food or beverages.','Engages in the behaviour because he/she likes to be reprimanded.','Engages in the behaviour when asked to do something (get dressed, brush teeth, work, etc.).','Engages in the behaviour even if he/she thinks no one is in the room.','Engages in the behaviour more frequently when he/she is ill.','Engages in the behaviour when you take something away from him/her.','Engages in the behaviour to draw attention to him/herself.','Engages in the behaviour when he/she does not want to do something.','Engages in the behaviour because there is nothing else to do.','Engages in the behaviour when there is something bothering him/her physically.','Engages in the behaviour when you have something that he/she wants.','Engages in the behaviour to try to get a reaction from you.','Engages in the behaviour to try to get people to leave him/her alone.','Engages in the behaviour in a highly repetitive manner, ignoring his/her surroundings.','Engages in the behaviour because he/she is physically uncomfortable.','Engages in the behaviour when a peer has something that he/she wants.','Does he/she seem to be saying "come see me" or "look at me" when engaging in the behaviour?','Does he/she seem to be saying "leave me alone" or "stop asking me to do this" when engaging in the behaviour?','Does he/she seem to enjoy the behaviour, even if no one is around?','Does the behaviour seem to indicate to you that he/she is not feeling well?','Does he/she seem to be saying "give me that (toy, food, item)" when engaging in the behaviour?'];
+const QSUB=[
+ ['Attention','Seems linked to getting attention or a reaction from people.',[1,6,11,16,21]],
+ ['Escape','Seems linked to getting out of tasks or demands, or to being left alone.',[2,7,12,17,22]],
+ ['Non-social','Seems to happen on its own, for the feeling it gives, whoever is around.',[3,8,13,18,23]],
+ ['Physical','Seems linked to pain, illness or being physically uncomfortable.',[4,9,14,19,24]],
+ ['Tangible','Seems linked to getting items, food or activities.',[5,10,15,20,25]]];
+const QCOL=['#2563eb','#dc2626','#16a34a','#d97706','#9333ea'];
+const qHas=bid=>{const q=qabf[bid];return !!q&&q.ans.some(v=>v!==''&&v!=null)};
+function qscore(bid){
+  const q=qabf[bid];if(!q)return null;
+  return QSUB.map(([name,mean,items])=>{let sum=0,n=0,x=0;items.forEach(k=>{const v=q.ans[k-1];if(v==='X')x++;else if(v!==''&&v!=null){sum+=+v;n++}});return{name,mean,sum,n,x,missing:5-n-x}});
+}
+function qSvg(sc){
+  const W=460,H=185,y0=140,top=22,bw=62,gap=18,x0=46,sy=v=>y0-v/15*(y0-top);
+  let o='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="100%" style="max-width:500px;display:block" font-family="Segoe UI,Arial,sans-serif" role="img" aria-label="QABF scores by function">';
+  [0,5,10,15].forEach(v=>{o+='<line x1="'+x0+'" x2="'+(W-6)+'" y1="'+sy(v)+'" y2="'+sy(v)+'" stroke="#e2e8f0"/><text x="'+(x0-6)+'" y="'+(sy(v)+4)+'" font-size="11" text-anchor="end" fill="#64748b">'+v+'</text>'});
+  sc.forEach((r,i)=>{const x=x0+10+i*(bw+gap),h=y0-sy(r.sum);
+    o+='<rect x="'+x+'" y="'+sy(r.sum)+'" width="'+bw+'" height="'+Math.max(h,0)+'" rx="3" fill="'+QCOL[i]+'"'+(r.missing||r.x?' fill-opacity=".72"':'')+'/>'
+      +'<text x="'+(x+bw/2)+'" y="'+(sy(r.sum)-5)+'" font-size="13" font-weight="700" text-anchor="middle" fill="#1c2430">'+r.sum+'</text>'
+      +'<text x="'+(x+bw/2)+'" y="'+(y0+17)+'" font-size="12" text-anchor="middle" fill="#1c2430">'+esc(r.name)+'</text>'
+      +'<text x="'+(x+bw/2)+'" y="'+(y0+32)+'" font-size="10" text-anchor="middle" fill="#64748b">'+r.n+' of 5 scored</text>';});
+  return o+'</svg>';
+}
+function qTop(sc){
+  const miss=sc.reduce((a,r)=>a+r.missing,0),xs=sc.reduce((a,r)=>a+r.x,0);
+  if(miss)return 'Some questions are not answered yet ('+miss+' left), so the totals are incomplete.';
+  if(xs)return 'Some questions were marked "doesn\'t apply", so totals are not directly comparable between groups.';
+  const m=Math.max(...sc.map(r=>r.sum));
+  if(m===0)return 'Every answer was "never", so no group stands out.';
+  const t=sc.filter(r=>r.sum===m).map(r=>r.name);
+  return 'Highest total: <b>'+t.join(' and ')+'</b> ('+m+' of 15).'+(t.length>1?' These are tied.':'');
+}
+function qBlock(bid,staff,ui){
+  const d=def(bid),q=qabf[bid],sc=qscore(bid);if(!q||!sc)return '';
+  let h=ui?'':'<section class="card"><h2>Function questionnaire (QABF): '+esc(d.name)+'</h2>';
+  h+='<p class="n">'+(q.who?'Rated by '+esc(q.who)+'. ':'')+'Questions About Behavioral Function (Paclawskyj et al., 2000). Each group has 5 questions, scored 0 (never) to 3 (often), so each total is out of 15.</p>';
+  h+=qSvg(sc)+'<p>'+qTop(sc)+'</p>';
+  h+='<ul>'+sc.map((r,i)=>'<li><b style="color:'+QCOL[i]+'">'+esc(r.name)+'</b> ('+r.sum+'): '+esc(r.mean)+'</li>').join('')+'</ul>';
+  if(staff&&!ui)h+='<table><tr><th>#</th><th>Question</th><th>Group</th><th>Rating</th></tr>'+QI.map((t,i)=>{const g=QSUB.findIndex(x=>x[2].includes(i+1));return '<tr><td>'+(i+1)+'</td><td>'+esc(t)+'</td><td>'+esc(QSUB[g][0])+'</td><td>'+esc(q.ans[i]===''?'–':q.ans[i])+'</td></tr>'}).join('')+'</table>';
+  if(!ui)h+='<p class="how"><b>How to read this:</b> A taller bar means the person who answered saw the behaviour linked to that purpose more often. It is one person\'s view and can help guide where to look next. It does not prove why the behaviour happens. The team confirms this with observation and a wider assessment.</p></section>';
+  return h;
+}
+const qAll=staff=>defs.filter(d=>qHas(d.id)).map(d=>qBlock(d.id,staff,false)).join('');
+let qBuilt=null;
+function renderQabf(){
+  const sel=$('qBid'),cur=sel.value,sig=defs.map(d=>d.id+d.name).join('|');
+  if(sel.dataset.sig!==sig){sel.innerHTML=defs.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+(qHas(d.id)?' ✓':'')+'</option>').join('');sel.dataset.sig=sig;if(defs.some(d=>d.id===cur))sel.value=cur;qBuilt=null}
+  const bid=sel.value;if(!bid)return;
+  Array.from(sel.options).forEach(o=>{const d=def(o.value);o.textContent=d.name+(qHas(o.value)?' ✓':'')});
+  if(qBuilt!==bid){
+    qBuilt=bid;const q=qabf[bid]||{who:'',ans:Array(25).fill('')};$('qWho').value=q.who||'';
+    const t=$('qTbl');t.innerHTML='<tr><th>#</th><th>Question about "'+esc(def(bid).name)+'"</th><th>Rating</th></tr>';
+    QI.forEach((txt,i)=>{const r=t.insertRow();r.innerHTML='<td>'+(i+1)+'</td><td>'+esc(txt)+'</td><td><select><option value="">–</option><option value="X">X</option><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></td>';
+      const se=r.querySelector('select');se.value=q.ans[i]??'';
+      se.onchange=()=>{const z=qabf[bid]||(qabf[bid]={who:$('qWho').value,ans:Array(25).fill('')});z.ans[i]=se.value;save();renderQRes()}});
+  }
+  renderQRes();
+}
+function renderQRes(){const bid=$('qBid').value;$('qRes').innerHTML=qHas(bid)?qBlock(bid,false,true):'<span class="hint">Answer the questions above to see the scores.</span>'}
+$('qBid').onchange=()=>{qBuilt=null;renderQabf()};
+$('qWho').onchange=()=>{const bid=$('qBid').value;if(!bid)return;const z=qabf[bid]||(qabf[bid]={who:'',ans:Array(25).fill('')});z.who=$('qWho').value;save();renderQRes()};
+$('qClear').onclick=()=>{const bid=$('qBid').value;if(bid&&qHas(bid)&&confirm('Clear all QABF answers for "'+def(bid).name+'"?')){delete qabf[bid];qBuilt=null;save();renderQabf()}};
+$('qCsv').onclick=()=>{
+  const rows=[['behaviour','rated_by','row','number','item_or_group','rating_or_total','items_scored']];
+  defs.filter(d=>qHas(d.id)).forEach(d=>{const q=qabf[d.id];
+    QI.forEach((t,i)=>rows.push([d.name,q.who,'item',i+1,t,q.ans[i]===''?'':q.ans[i],'']));
+    qscore(d.id).forEach((r,i)=>rows.push([d.name,q.who,'group',i+1,r.name,r.sum,r.n]))});
+  if(rows.length===1){alert('No QABF answers yet.');return}
+  download(base()+'-qabf.csv',csv(rows),'text/csv');
+};
+
 /* ---------- export / import ---------- */
 function download(name,text,type){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();
@@ -474,10 +561,10 @@ $('btnExportSum').onclick=()=>{
     s.d.type==='duration'?s.total.toFixed(2):'',s.d.type==='duration'?s.pctTime.toFixed(1):'',s.mean==null?'':s.mean.toFixed(2),s.latency==null?'':s.latency.toFixed(2),s.pctIvl.toFixed(0),$('ivl').value]));
   download(base()+'-summary.csv',csv(rows),'text/csv');
 };
-$('btnSaveJson').onclick=()=>download(base()+'-session.json',JSON.stringify({fileName,defs,events,win},null,2),'application/json');
+$('btnSaveJson').onclick=()=>download(base()+'-session.json',JSON.stringify({fileName,defs,events,win,q:qabf},null,2),'application/json');
 $('btnLoadJson').onclick=()=>$('fileJson').click();
 $('fileJson').onchange=async e=>{
-  try{const o=JSON.parse(await e.target.files[0].text());defs=o.defs;events=o.events;win=o.win;fixDefs();fixEvents();nid=events.reduce((m,x)=>Math.max(m,x.id),0)+1;save();renderAll()}
+  try{const o=JSON.parse(await e.target.files[0].text());defs=o.defs;events=o.events;win=o.win;qabf=o.q||{};fixDefs();fixEvents();nid=events.reduce((m,x)=>Math.max(m,x.id),0)+1;save();renderAll()}
   catch{alert('Could not read that session file.')}
   e.target.value='';
 };
@@ -700,6 +787,7 @@ function buildReport(){
     +letterhead()+'<h1>Behaviour analysis report</h1><p>Video: <b>'+esc(fileName||'(none)')+'</b><br>Analysis window: '+fmt(win.in)+' to '+fmt(win.out||dur())+' ('+((win.out||dur())-win.in).toFixed(1)+' s)<br>Prepared: '+esc(new Date().toLocaleString())+'</p>'
     +'<h2>Summary</h2><table><tr><th>Behaviour</th><th>Count</th><th>Per min</th><th>Total s</th><th>% time</th><th>Mean s</th><th>Latency</th><th>% intervals ('+esc($('ivl').value)+' s)</th></tr>'+sumRows+'</table>'
     +imgs.map(i=>'<h2>'+esc(i[0])+'</h2><img alt="'+esc(i[0])+'" src="'+i[1]+'">').join('')
+    +qAll(true)
     +'<h2>Log</h2><table><tr><th>Start</th><th>End</th><th>Behaviour</th><th>Antecedent</th><th>Consequence</th><th>Note</th></tr>'+logRows+'</table>'
     +'<p class="n">Only manually coded entries and accepted AI suggestions are included'+(aiN?' ('+aiN+' accepted AI-suggested)':'')+'. Motion and loudness rows are machine measurements, not behaviour codes. This report contains no video or frames.</p>'+lhFooter()+'</body></html>';
 }
@@ -860,6 +948,7 @@ function buildEduReport(stills){
     +'<h2 style="margin-top:28px">Each behaviour in detail</h2>'
     +(cards||'<p class="n">No behaviours were recorded in this section.</p>')
     +(unseen.length?'<p class="n">Not seen in this section: '+unseen.map(x=>esc(x.d.name)).join(', ')+'.</p>':'')
+    +qAll(staff)
     +($('repSteps').value.trim()?'<section class="card steps"><h2>Suggested next steps</h2>'+para($('repSteps').value)+'</section>':'')
     +(staff?'<section class="card"><h2>Coding details</h2><table><tr><th>Behaviour</th><th>Count</th><th>Per min</th><th>Total s</th><th>% time</th><th>Mean s</th><th>Latency</th><th>% of '+iv+' s intervals</th></tr>'+sumRows+'</table>'
       +'<h4>Full log</h4><table><tr><th>Start</th><th>End</th><th>Behaviour</th><th>Before</th><th>After</th><th>Note</th></tr>'+logRows+'</table>'
