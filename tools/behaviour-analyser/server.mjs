@@ -57,6 +57,44 @@ const SCHEMA = {
   },
 };
 
+const DRAFT_SYSTEM = `You help a behaviour clinician draft two short pieces of wording for a report, which the clinician will review and edit before anyone sees it.
+
+You are given summary facts only (counts, rates, durations, what staff wrote down before/after behaviours, and optional questionnaire scores). Use only those facts. Do not invent events, causes, diagnoses, names, ages or settings. Do not say why a behaviour happens as if it were known; the questionnaire is one person's rating and a short video cannot show everything, so use careful wording such as "may", "seems", "worth exploring". Never give medical, medication or legal advice. Refer to the individual as "the person" (never "child", "he" or "she") because age, relationship and gender are not given.
+
+Write in Australian English, in plain language. For "parent" audience: warm, respectful, no jargon, no blame, short sentences. For "staff" audience: practical and concise, using behavioural terms where helpful.
+
+"summary": 3 to 5 sentences describing what was recorded and any pattern that stands out (busiest period, most frequent behaviour, common before/after).
+"next_steps": 3 to 6 short lines, each on its own line without bullets or numbers, offering sensible next steps for the team to consider that follow from the facts (for example gather more observations in other settings, review what happens before and after the most common behaviour, teach and reward an alternative way to ask for a break or attention when the data point that way, check for pain or discomfort if the physical group is high). Frame them as options for the clinician to confirm, and make the last line a reminder to review progress with the clinician.`;
+
+const DRAFT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['summary', 'next_steps'],
+  properties: { summary: { type: 'string' }, next_steps: { type: 'string' } },
+};
+
+async function draft(body) {
+  const { audience, facts } = JSON.parse(body);
+  if (audience !== 'parent' && audience !== 'staff') throw Object.assign(new Error('Bad audience'), { status: 400 });
+  if (typeof facts !== 'string' || facts.length < 20 || facts.length > 24000) throw Object.assign(new Error('Bad facts'), { status: 400 });
+  if (MOCK) return { summary: '[MOCK] Example summary drafted from the recorded counts. Edit freely.', next_steps: '[MOCK] Example next step one.\n[MOCK] Example next step two.\n[MOCK] Review progress with the clinician.', mock: true };
+  const msg = await client.beta.messages.create({
+    model: MODEL,
+    max_tokens: 3000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: DRAFT_SCHEMA } },
+    system: DRAFT_SYSTEM,
+    messages: [{ role: 'user', content: [{ type: 'text', text: `Audience: ${audience}\n\n${facts}` }] }],
+  });
+  if (msg.stop_reason === 'refusal') throw Object.assign(new Error(`The model declined this request (${msg.stop_details?.category ?? 'policy'}).`), { status: 422 });
+  if (msg.stop_reason === 'max_tokens') throw Object.assign(new Error('Response was cut off - try again.'), { status: 502 });
+  const text = msg.content.find((b) => b.type === 'text')?.text;
+  if (!text) throw Object.assign(new Error('Empty response'), { status: 502 });
+  return JSON.parse(text);
+}
+
 function readBody(req, max = MAX_BODY, raw = false) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -224,6 +262,12 @@ const server = http.createServer(async (req, res) => {
       const origin = req.headers.origin;
       if (origin && origin !== `http://${req.headers.host}`) return send(res, 403, { error: 'Forbidden' });
       return send(res, 200, await transcribe(await readBody(req, MAX_AUDIO_BYTES, true)));
+    }
+    if (req.method === 'POST' && url.pathname === '/api/draft') {
+      if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host || '')) return send(res, 403, { error: 'Forbidden' });
+      const origin = req.headers.origin;
+      if (origin && origin !== `http://${req.headers.host}`) return send(res, 403, { error: 'Forbidden' });
+      return send(res, 200, await draft(await readBody(req, 200000)));
     }
     if (req.method === 'POST' && url.pathname === '/api/analyse') {
       // Only accept requests addressed to this computer (blocks DNS rebinding), and only from this page.

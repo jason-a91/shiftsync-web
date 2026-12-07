@@ -145,9 +145,17 @@ progress{width:160px}
         <label>Audience <select id="repAud"><option value="parent">Parents / carers</option><option value="staff">Staff</option></select></label>
         <label>Name or ID shown <input type="text" id="repTitle" placeholder="initials or client code" size="22" maxlength="60"></label>
       </div>
-      <div class="hint" style="margin-top:6px">Clinician summary (your words, shown near the top)</div>
+      <div class="row" style="margin-top:6px"><button class="sm" id="bDraft" title="Draft the summary and next steps with Claude, from summary figures only">Draft summary and next steps with AI</button>
+        <label>Anything the AI should know <input type="text" id="draftNote" size="30" maxlength="300" placeholder="optional, e.g. 'new classroom this term'"></label>
+        <span class="hint" id="draftMsg"></span></div>
+      <div id="draftPanel" hidden style="border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:8px 10px;margin:6px 0">
+        <b>This exact text will be sent to Claude</b> <span class="hint">(figures and what staff wrote down only: no video, pictures, file name, or the name/ID above). Remove anything identifying before sending.</span>
+        <textarea id="draftFacts" rows="9" style="width:100%;font:12px/1.4 ui-monospace,Consolas,monospace"></textarea>
+        <div class="row"><button class="pri sm" id="bDraftSend">Send to Claude and draft</button><button class="sm" id="bDraftCancel">Cancel</button></div>
+      </div>
+      <div class="hint" style="margin-top:6px">Clinician summary (shown near the top). Edit freely: AI drafts are only a starting point.</div>
       <textarea id="repSum" rows="3" style="width:100%"></textarea>
-      <div class="hint" style="margin-top:6px">Suggested next steps (your words)</div>
+      <div class="hint" style="margin-top:6px">Suggested next steps (one per line)</div>
       <textarea id="repSteps" rows="3" style="width:100%"></textarea>
       <div style="margin-top:8px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px">
         <label><input type="checkbox" id="repPics"> Include still pictures from the video, showing where each behaviour happened</label>
@@ -964,6 +972,50 @@ function buildEduReport(stills){
 $('bEdu').onclick=async()=>{const m=$('eduMsg'),h=await eduHtml(m);if(h==null){m.textContent='';return}dl(eduName()+'.html',new Blob([h],{type:'text/html'}));m.textContent='Report downloaded.'};
 $('bEduPdf').onclick=async()=>{const m=$('eduMsg'),h=await eduHtml(m);if(h==null){m.textContent='';return}await pdfOf(h,eduName()+'.pdf',m)};
 $('bReportPdf').onclick=()=>pdfOf(buildReport(),base()+'-report.pdf',$('eduMsg'));
+
+/* ---------- AI-drafted clinician summary and next steps (human edits before use) ---------- */
+function draftFacts(){
+  const a=win.in,b=win.out||dur(),L=b-a,iv=Math.max(1,+$('ivl').value||10),S=summary(),ev=clipped();
+  const nI=Math.max(1,Math.ceil(Math.max(L,.001)/iv)),per=Array.from({length:nI},()=>0);
+  ev.forEach(e=>{per[Math.min(nI-1,Math.max(0,Math.floor((e.s-a)/iv)))]++});
+  const peak=Math.max(...per),pi=per.indexOf(peak);
+  const f1=(v,n=1)=>v==null?'-':v.toFixed(n);
+  const L1=['Video section analysed: '+f1(L,0)+' seconds. Entries: '+ev.length+' ('+events.filter(e=>live(e)&&e.source==='ai').length+' AI-suggested and accepted by the clinician, the rest coded by hand).',''];
+  L1.push('Behaviours recorded (name; type; definition; count; per minute; total seconds and % of time for duration types; first seen at):');
+  S.forEach(x=>{
+    if(!x.count)return;
+    L1.push('- '+x.d.name+'; '+x.d.type+'; '+(x.d.definition||'no written definition')+'; count '+x.count+'; '+f1(x.rate)+'/min'+(x.d.type==='duration'?'; '+f1(x.total,0)+' s ('+f1(x.pctTime,0)+'%)':'')+'; first at '+fmt(x.latency+a));
+    const an=topTexts(x.d.id,'ant'),co=topTexts(x.d.id,'con');
+    if(an.length)L1.push('    just before (staff notes): '+an.map(o=>o.t+' x'+o.n).join('; '));
+    if(co.length)L1.push('    just after (staff notes): '+co.map(o=>o.t+' x'+o.n).join('; '));
+  });
+  const none=S.filter(x=>!x.count).map(x=>x.d.name);if(none.length)L1.push('Not seen: '+none.join(', ')+'.');
+  if(ev.length&&nI>1&&peak>0)L1.push('','Busiest '+iv+'-second period: '+fmt(a+pi*iv)+' to '+fmt(Math.min(b,a+(pi+1)*iv))+' ('+peak+' entries).');
+  const qs=defs.filter(d=>qHas(d.id));
+  if(qs.length){L1.push('','QABF informant ratings (each group total out of 15; items marked doesn\'t apply are left out):');
+    qs.forEach(d=>L1.push('- '+d.name+': '+qscore(d.id).map(r=>r.name+' '+r.sum+' ('+r.n+' of 5 scored)').join(', ')))}
+  const note=$('draftNote').value.trim();if(note)L1.push('','Clinician note: '+note);
+  return L1.join('\n');
+}
+$('bDraft').onclick=()=>{
+  if(!aiOK){$('draftMsg').textContent='AI is off. Start the local server (npm start) and open this page from it.';return}
+  if(!events.some(live)){$('draftMsg').textContent='Log some behaviours first.';return}
+  $('draftFacts').value=draftFacts();$('draftPanel').hidden=false;$('draftMsg').textContent='';
+};
+$('bDraftCancel').onclick=()=>{$('draftPanel').hidden=true};
+function markDraft(el){el.style.outline='2px solid #f59e0b';el.title='AI draft: please review and edit';el.addEventListener('input',()=>{el.style.outline='';el.title=''},{once:true})}
+$('bDraftSend').onclick=async()=>{
+  const m=$('draftMsg'),btn=$('bDraftSend');btn.disabled=true;m.textContent='Drafting…';
+  try{
+    const r=await fetch('/api/draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({audience:$('repAud').value,facts:$('draftFacts').value})});
+    const j=await r.json();if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+    const have=$('repSum').value.trim()||$('repSteps').value.trim();
+    if(have&&!confirm('Replace the summary and next steps you already wrote with the AI draft?')){m.textContent='Kept your existing text.';return}
+    $('repSum').value=j.summary;$('repSteps').value=j.next_steps;markDraft($('repSum'));markDraft($('repSteps'));saveRep();
+    $('draftPanel').hidden=true;m.textContent=(j.mock?'Mock draft inserted. ':'Draft inserted. ')+'Highlighted boxes are AI drafts: read and edit them before downloading.';
+  }catch(e){m.textContent='Could not draft: '+e.message}
+  finally{btn.disabled=false}
+};
 
 /* ---------- AI suggestions ---------- */
 let aiOK=false,aiFrames=[],aiCancel=false;

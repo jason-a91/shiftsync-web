@@ -52,6 +52,12 @@ behaviour (what was counted, how often, when, what usually came before and after
 "please keep in mind" note. The staff version adds the summary table and full log.
 
 - The video's file name is never printed, in the text or the chart images. Only the name or ID you type.
+- **Draft with AI:** *Draft summary and next steps with AI* writes the clinician summary and next steps from summary
+  figures only (counts, rates, durations, the before/after notes staff typed, QABF totals, and an optional note).
+  It first shows the exact text that will be sent, which you can edit, and sends nothing until you press
+  *Send to Claude*. No video, pictures, file name or the name/ID field is included, but notes you typed in the
+  log are, so remove anything identifying. The drafts land in the two boxes highlighted in amber until you edit
+  them. They are a starting point for you to review and change. It needs the AI server (not mock mode, for real text).
 - Only your own codes and accepted AI suggestions are included. By default it contains no video or pictures.
 - The at-a-glance sentences are descriptive counts only. Interpretation and next steps are your words.
 - It is confidential clinical information: store and share it as you would any client record.
