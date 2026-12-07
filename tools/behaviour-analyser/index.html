@@ -54,6 +54,8 @@ progress{width:160px}
   <h1>Behaviour Analyser</h1>
   <span class="badge" id="privBadge">Video stays on this computer unless you send frames to AI</span>
   <span style="flex:1"></span>
+  <label class="badge" id="cPick" title="Behaviours, coded clips, videos and QABF ratings are saved to the client">Client <select id="cSel"><option value="">No client (this video only)</option></select></label>
+  <button id="cNew">+ New client</button>
   <button id="btnExportCsv">Export log (CSV)</button>
   <button id="btnExportSum">Export summary (CSV)</button>
   <button id="btnSaveJson">Save session</button>
@@ -173,6 +175,19 @@ progress{width:160px}
   </div>
 </section>
 <section>
+  <div class="card" id="cCard">
+    <h2>Client profile</h2>
+    <div id="cNone" class="hint">No client selected. Pick or create one in the header to save behaviours, coded clips, video copies and QABF ratings to a profile, so a behaviour seen across several clips can be looked at together. Without a client, each video is kept on its own in this browser.</div>
+    <div id="cBody" hidden>
+      <div class="row" style="margin-top:0"><b id="cName"></b><button class="sm" id="cRename">Rename</button><button class="sm" id="cDelete">Delete client…</button>
+        <label><input type="checkbox" id="cKeep" checked> Keep a copy of videos opened for this client</label></div>
+      <div class="hint" id="cWhere"></div>
+      <div class="row"><span class="hint" id="cMsg"></span></div>
+      <div class="scroll" style="max-height:260px"><table id="cClipTbl"></table></div>
+      <h3 style="margin:12px 0 4px;font-size:14px">All clips together (accepted entries in each clip's analysis window)</h3>
+      <div class="scroll"><table id="cPoolTbl"></table></div>
+    </div>
+  </div>
   <div class="card">
     <h2>Summary (analysis window)</h2>
     <label>Interval size (s) for % intervals: <input type="number" id="ivl" value="10" min="1" style="width:70px"></label>
@@ -200,11 +215,14 @@ progress{width:160px}
   </div>
   <div class="card" id="qCard">
     <h2>Function of behaviour (QABF) <span class="hint">Questions About Behavioral Function, Paclawskyj et al. (2000)</span></h2>
-    <div class="hint">For the person who knows the individual well (clinician, parent/carer or staff) to complete, one behaviour at a time. Rate how often the behaviour happens in each situation. It is an informant screening tool, not a diagnosis, and it does not replace direct observation or a functional assessment.</div>
+    <div class="hint">For people who know the individual well (clinician, parent/carer, staff) to complete, one behaviour at a time. Add a new rating for each person; with a client profile, ratings and the observations from every clip are combined. Rate how often the behaviour happens in each situation. It is an informant screening tool, not a diagnosis, and it does not replace direct observation or a functional assessment.</div>
     <div class="row">
       <label>Behaviour <select id="qBid"></select></label>
-      <label>Rated by <input type="text" id="qWho" size="22" maxlength="60" placeholder="name or role (optional)"></label>
-      <button class="sm" id="qClear">Clear these answers</button>
+      <label>Rating <select id="qAdm"></select></label>
+      <button class="sm" id="qNewAdm" title="Another person's rating of this behaviour">+ New rating</button>
+      <label>Rated by <input type="text" id="qWho" size="18" maxlength="60" placeholder="name or role"></label>
+      <label>Date <input type="date" id="qDate"></label>
+      <button class="sm" id="qClear">Delete this rating</button>
       <button class="sm" id="qCsv">Export QABF (CSV)</button>
     </div>
     <div class="hint"><b>X</b> = doesn't apply · <b>0</b> = never · <b>1</b> = rarely · <b>2</b> = some · <b>3</b> = often. Rate how often each really happens, not what you think a good answer would be.</div>
@@ -237,7 +255,7 @@ const EXAMPLE=[
  {name:'Pacing',key:'0',type:'duration',definition:'Walking back and forth repeatedly over the same short path or area, without a task-related purpose.'},
  {name:'Task refusal',key:'r',type:'duration',definition:'Not starting or stopping a requested task or demand, for example saying no, turning away, pushing materials away, or ignoring the instruction. Lasts from the request until the person starts the task or the demand is dropped.'},
 ];
-let defs=[],events=[],win={in:0,out:0},fileKey='',fileName='',nid=1,sel=null,curFile=null,qabf={};
+let defs=[],events=[],win={in:0,out:0},fileKey='',fileName='',nid=1,sel=null,curFile=null,qabf={},client=null,cClips=[],curClip=null;
 
 function mkDefs(a){defs=a.map((d,i)=>({id:'b'+(i+1),color:COLORS[i%COLORS.length],definition:'',...d}))}
 const fixDefs=()=>defs.forEach(d=>{if(d.definition==null)d.definition=''});
@@ -252,7 +270,7 @@ const dur=()=>vid.duration||0;
 
 /* ---------- persistence ---------- */
 const LS={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
-function save(){if(!fileKey)return;LS.set('ba:'+fileKey,JSON.stringify({v:DEFS_V,defs,events,win,q:qabf}));LS.set('ba:defs',JSON.stringify(defs));LS.set('ba:defsV',String(DEFS_V))}
+function save(){if(client){schedClientSave();return}if(!fileKey)return;LS.set('ba:'+fileKey,JSON.stringify({v:DEFS_V,defs,events,win,q:qabf}));LS.set('ba:defs',JSON.stringify(defs));LS.set('ba:defsV',String(DEFS_V))}
 // Setups saved before version 2 lack the newer example behaviours; add them once, never overwriting existing ones.
 const DEFS_V=3,NEW_BY_V={2:['Floor dropping','Jumping','Pacing'],3:['Task refusal']};
 function mergeV2(from=1){
@@ -266,16 +284,17 @@ function loadSaved(){
   qabf={};
   const d=LS.get('ba:defs');if(d)try{defs=JSON.parse(d);const dv=+LS.get('ba:defsV')||1;if(dv<DEFS_V)mergeV2(dv)}catch{}
   const s=LS.get('ba:'+fileKey);
-  if(s)try{const o=JSON.parse(s);defs=o.defs;events=o.events;win=o.win;qabf=o.q||{};if((o.v||1)<DEFS_V)mergeV2(o.v||1)}catch{}
+  if(s)try{const o=JSON.parse(s);defs=o.defs;events=o.events;win=o.win;qabf=qNorm(o.q);if((o.v||1)<DEFS_V)mergeV2(o.v||1)}catch{}
   fixDefs();fixEvents();nid=events.reduce((m,e)=>Math.max(m,e.id),0)+1;
 }
 
 /* ---------- video ---------- */
-function openVideo(f){
+function openVideo(f,keep){
   if(!f)return;
   curFile=f;fileName=f.name;fileKey=f.name+'|'+f.size;setTimeout(()=>{try{loadRep()}catch{}},0);
   vid.src=URL.createObjectURL(f);
-  events=[];win={in:0,out:0};loadSaved();
+  events=[];win={in:0,out:0};
+  if(client)clientOpen(f,keep);else loadSaved();
   $('drop').hidden=true;$('player').hidden=false;
 }
 vid.onloadedmetadata=()=>{if(!win.out||win.out>dur())win.out=dur();renderAll()};
@@ -347,7 +366,7 @@ function summary(){
 }
 
 /* ---------- rendering ---------- */
-function renderAll(){renderCharts();motionSummary();audioSummary();renderSpeech();renderBar();renderDefs();renderLog();renderSum();renderLists();renderQabf();drawTL();tick();
+function renderAll(){renderCharts();motionSummary();audioSummary();renderSpeech();renderBar();renderDefs();renderLog();renderSum();renderLists();renderQabf();if(client)renderClient();drawTL();tick();
   $('winLbl').textContent=fmt(win.in)+' – '+fmt(win.out||dur())+'  ('+((win.out||dur())-win.in).toFixed(1)+'s)'}
 function renderBar(){
   $('bbar').innerHTML='';
@@ -487,18 +506,39 @@ const QSUB=[
  ['Physical','Seems linked to pain, illness or being physically uncomfortable.',[4,9,14,19,24]],
  ['Tangible','Seems linked to getting items, food or activities.',[5,10,15,20,25]]];
 const QCOL=['#2563eb','#dc2626','#16a34a','#d97706','#9333ea'];
-const qHas=bid=>{const q=qabf[bid];return !!q&&q.ans.some(v=>v!==''&&v!=null)};
-function qscore(bid){
-  const q=qabf[bid];if(!q)return null;
-  return QSUB.map(([name,mean,items])=>{let sum=0,n=0,x=0;items.forEach(k=>{const v=q.ans[k-1];if(v==='X')x++;else if(v!==''&&v!=null){sum+=+v;n++}});return{name,mean,sum,n,x,missing:5-n-x}});
+/* qabf = { [behaviourId]: { admins: [ { id, who, date, clip, ans[25] } ] } }: one entry per person who completed it */
+function qNorm(q){
+  const o={};
+  Object.entries(q||{}).forEach(([bid,v])=>{
+    if(v&&Array.isArray(v.admins))o[bid]={admins:v.admins.filter(a=>a&&Array.isArray(a.ans))};
+    else if(v&&Array.isArray(v.ans))o[bid]={admins:[{id:'a'+Math.random().toString(36).slice(2,8),who:v.who||'',date:'',clip:'',ans:v.ans}]};
+  });
+  return o;
 }
+const qAnswered=a=>a.ans.some(v=>v!==''&&v!=null);
+const qAdm=bid=>((qabf[bid]||{}).admins||[]).filter(qAnswered);
+const qHas=bid=>qAdm(bid).length>0;
+// Each question's answers are averaged across the ratings (X = doesn't apply is ignored); the five questions in a group are then added up (max 15).
+function qscoreAns(lists){
+  return QSUB.map(([name,mean,items])=>{
+    let sum=0,n=0,x=0,missing=0;
+    items.forEach(k=>{
+      const nums=lists.map(a=>a[k-1]).filter(v=>v!==''&&v!=null&&v!=='X').map(Number);
+      if(nums.length){sum+=nums.reduce((p,c)=>p+c,0)/nums.length;n++}
+      else if(lists.some(a=>a[k-1]==='X'))x++;else missing++;
+    });
+    return{name,mean,sum:Math.round(sum*10)/10,n,x,missing};
+  });
+}
+const qgroups=bid=>{const L=qAdm(bid).map(a=>a.ans);return L.length?qscoreAns(L):null};
+const qnum=v=>Number.isInteger(v)?String(v):v.toFixed(1);
 function qSvg(sc){
   const W=460,H=185,y0=140,top=22,bw=62,gap=18,x0=46,sy=v=>y0-v/15*(y0-top);
   let o='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="100%" style="max-width:500px;display:block" font-family="Segoe UI,Arial,sans-serif" role="img" aria-label="QABF scores by function">';
   [0,5,10,15].forEach(v=>{o+='<line x1="'+x0+'" x2="'+(W-6)+'" y1="'+sy(v)+'" y2="'+sy(v)+'" stroke="#e2e8f0"/><text x="'+(x0-6)+'" y="'+(sy(v)+4)+'" font-size="11" text-anchor="end" fill="#64748b">'+v+'</text>'});
   sc.forEach((r,i)=>{const x=x0+10+i*(bw+gap),h=y0-sy(r.sum);
     o+='<rect x="'+x+'" y="'+sy(r.sum)+'" width="'+bw+'" height="'+Math.max(h,0)+'" rx="3" fill="'+QCOL[i]+'"'+(r.missing||r.x?' fill-opacity=".72"':'')+'/>'
-      +'<text x="'+(x+bw/2)+'" y="'+(sy(r.sum)-5)+'" font-size="13" font-weight="700" text-anchor="middle" fill="#1c2430">'+r.sum+'</text>'
+      +'<text x="'+(x+bw/2)+'" y="'+(sy(r.sum)-5)+'" font-size="13" font-weight="700" text-anchor="middle" fill="#1c2430">'+qnum(r.sum)+'</text>'
       +'<text x="'+(x+bw/2)+'" y="'+(y0+17)+'" font-size="12" text-anchor="middle" fill="#1c2430">'+esc(r.name)+'</text>'
       +'<text x="'+(x+bw/2)+'" y="'+(y0+32)+'" font-size="10" text-anchor="middle" fill="#64748b">'+r.n+' of 5 scored</text>';});
   return o+'</svg>';
@@ -510,43 +550,107 @@ function qTop(sc){
   const m=Math.max(...sc.map(r=>r.sum));
   if(m===0)return 'Every answer was "never", so no group stands out.';
   const t=sc.filter(r=>r.sum===m).map(r=>r.name);
-  return 'Highest total: <b>'+t.join(' and ')+'</b> ('+m+' of 15).'+(t.length>1?' These are tied.':'');
+  return 'Highest total: <b>'+t.join(' and ')+'</b> ('+qnum(m)+' of 15).'+(t.length>1?' These are tied.':'');
+}
+const qLabel=(a,i)=>(a.who||'Rating '+(i+1))+(a.date?' ('+a.date+')':'');
+/* ----- evidence across all of a client's clips (observation side of the collective view) ----- */
+function clipData(){return cClips.map(c=>curClip&&c.id===curClip.id?{...c,events,win,dur:dur()||c.dur}:c)}
+function clipBStats(c,bid){
+  const a=(c.win&&c.win.in)||0,b=(c.win&&c.win.out)||c.dur||0,L=Math.max(b-a,0);
+  const es=(c.events||[]).filter(e=>live(e)&&e.bid===bid).map(e=>{const end=e.end==null?b:e.end;return{s:Math.max(e.start,a),f:Math.min(end,b),inside:e.start<=b&&end>=a,ant:e.ant,con:e.con}}).filter(e=>e.inside);
+  return{L,count:es.length,total:es.reduce((t,e)=>t+Math.max(0,e.f-e.s),0),es};
+}
+function pooled(bid){
+  let clips=0,seen=0,L=0,count=0,total=0;const ant=new Map(),con=new Map();
+  clipData().forEach(c=>{
+    const st=clipBStats(c,bid);if(st.L>0){clips++;L+=st.L}
+    if(st.count){seen++;count+=st.count;total+=st.total;st.es.forEach(e=>{[['ant',ant],['con',con]].forEach(([k,m])=>{const t=(e[k]||'').trim();if(t){const key=t.toLowerCase(),o=m.get(key)||{t,n:0};o.n++;m.set(key,o)}})})}
+  });
+  const top=m=>[...m.values()].sort((x,y)=>y.n-x.n).slice(0,3);
+  return{clips,seen,minutes:L/60,count,total,rate:L>0?count/(L/60):null,ant:top(ant),con:top(con)};
+}
+function qEvidence(bid){
+  if(!client)return '';
+  const P=pooled(bid);if(P.clips<1)return '';
+  return '<p><b>Across '+P.clips+' clip'+(P.clips===1?'':'s')+'</b> ('+P.minutes.toFixed(1)+' minutes watched): recorded '+P.count+' time'+(P.count===1?'':'s')
+    +(P.seen?', seen in '+P.seen+' of them':'')+(P.rate!=null?' ('+P.rate.toFixed(1)+' per minute)':'')+'.'
+    +(P.ant.length?' Most often just before: '+P.ant.map(o=>esc(o.t)+' ('+o.n+')').join('; ')+'.':'')
+    +(P.con.length?' Most often just after: '+P.con.map(o=>esc(o.t)+' ('+o.n+')').join('; ')+'.':'')+'</p>';
 }
 function qBlock(bid,staff,ui){
-  const d=def(bid),q=qabf[bid],sc=qscore(bid);if(!q||!sc)return '';
+  const d=def(bid),ad=qAdm(bid);if(!ad.length)return '';
+  const sc=qscoreAns(ad.map(a=>a.ans)),many=ad.length>1;
   let h=ui?'':'<section class="card"><h2>Function questionnaire (QABF): '+esc(d.name)+'</h2>';
-  h+='<p class="n">'+(q.who?'Rated by '+esc(q.who)+'. ':'')+'Questions About Behavioral Function (Paclawskyj et al., 2000). Each group has 5 questions, scored 0 (never) to 3 (often), so each total is out of 15.</p>';
+  h+='<p class="n">Questions About Behavioral Function (Paclawskyj et al., 2000). Each group has 5 questions, scored 0 (never) to 3 (often), so each total is out of 15.</p>';
+  h+=many?'<p><b>Combined from '+ad.length+' ratings</b> ('+ad.map((a,i)=>esc(qLabel(a,i))).join('; ')+'). Each question is averaged across the people who answered it (not counting "doesn\'t apply") and then totalled. This is a descriptive summary, not standard QABF scoring.</p>'
+         :(ad[0].who?'<p class="n">Rated by '+esc(ad[0].who)+(ad[0].date?' on '+esc(ad[0].date):'')+'.</p>':'');
   h+=qSvg(sc)+'<p>'+qTop(sc)+'</p>';
-  h+='<ul>'+sc.map((r,i)=>'<li><b style="color:'+QCOL[i]+'">'+esc(r.name)+'</b> ('+r.sum+'): '+esc(r.mean)+'</li>').join('')+'</ul>';
-  if(staff&&!ui)h+='<table><tr><th>#</th><th>Question</th><th>Group</th><th>Rating</th></tr>'+QI.map((t,i)=>{const g=QSUB.findIndex(x=>x[2].includes(i+1));return '<tr><td>'+(i+1)+'</td><td>'+esc(t)+'</td><td>'+esc(QSUB[g][0])+'</td><td>'+esc(q.ans[i]===''?'–':q.ans[i])+'</td></tr>'}).join('')+'</table>';
-  if(!ui)h+='<p class="how"><b>How to read this:</b> A taller bar means the person who answered saw the behaviour linked to that purpose more often. It is one person\'s view and can help guide where to look next. It does not prove why the behaviour happens. The team confirms this with observation and a wider assessment.</p></section>';
+  h+='<ul>'+sc.map((r,i)=>'<li><b style="color:'+QCOL[i]+'">'+esc(r.name)+'</b> ('+qnum(r.sum)+'): '+esc(r.mean)+'</li>').join('')+'</ul>';
+  if(many&&(staff||ui)){
+    h+='<table><tr><th>Rating</th>'+QSUB.map(x=>'<th>'+esc(x[0])+'</th>').join('')+'</tr>'
+      +ad.map((a,i)=>'<tr><td>'+esc(qLabel(a,i))+'</td>'+qscoreAns([a.ans]).map(r=>'<td>'+qnum(r.sum)+'</td>').join('')+'</tr>').join('')
+      +'<tr><td><b>Combined</b></td>'+sc.map(r=>'<td><b>'+qnum(r.sum)+'</b></td>').join('')+'</tr></table>';
+  }
+  h+=qEvidence(bid);
+  if(staff&&!ui)h+='<table><tr><th>#</th><th>Question</th><th>Group</th><th>'+(many?'Average rating':'Rating')+'</th></tr>'+QI.map((t,i)=>{const g=QSUB.findIndex(x=>x[2].includes(i+1));const nums=ad.map(a=>a.ans[i]).filter(v=>v!==''&&v!=null&&v!=='X').map(Number);const val=nums.length?qnum(Math.round(nums.reduce((p,c)=>p+c,0)/nums.length*10)/10):(ad.some(a=>a.ans[i]==='X')?'X':'–');return '<tr><td>'+(i+1)+'</td><td>'+esc(t)+'</td><td>'+esc(QSUB[g][0])+'</td><td>'+val+'</td></tr>'}).join('')+'</table>';
+  if(!ui)h+='<p class="how"><b>How to read this:</b> A taller bar means the person (or people) who answered saw the behaviour linked to that purpose more often. It is their view and can help guide where to look next. It does not prove why the behaviour happens. The team confirms this with observation and a wider assessment.</p></section>';
   return h;
 }
 const qAll=staff=>defs.filter(d=>qHas(d.id)).map(d=>qBlock(d.id,staff,false)).join('');
-let qBuilt=null;
+let qBuilt=null,qCur={};  // qCur[bid] = id of the rating being edited
+const blankAns=()=>Array(25).fill('');
+const qThis=bid=>(qabf[bid]&&qabf[bid].admins||[]).find(a=>a.id===qCur[bid]);
+function qNew(bid){
+  const a={id:'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),who:'',date:new Date().toISOString().slice(0,10),clip:curClip?curClip.id:'',ans:blankAns()};
+  (qabf[bid]=qabf[bid]||{admins:[]}).admins.push(a);qCur[bid]=a.id;return a;
+}
 function renderQabf(){
   const sel=$('qBid'),cur=sel.value,sig=defs.map(d=>d.id+d.name).join('|');
-  if(sel.dataset.sig!==sig){sel.innerHTML=defs.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+(qHas(d.id)?' ✓':'')+'</option>').join('');sel.dataset.sig=sig;if(defs.some(d=>d.id===cur))sel.value=cur;qBuilt=null}
+  if(sel.dataset.sig!==sig){sel.innerHTML=defs.map(d=>'<option value="'+esc(d.id)+'"></option>').join('');sel.dataset.sig=sig;if(defs.some(d=>d.id===cur))sel.value=cur;qBuilt=null}
   const bid=sel.value;if(!bid)return;
-  Array.from(sel.options).forEach(o=>{const d=def(o.value);o.textContent=d.name+(qHas(o.value)?' ✓':'')});
-  if(qBuilt!==bid){
-    qBuilt=bid;const q=qabf[bid]||{who:'',ans:Array(25).fill('')};$('qWho').value=q.who||'';
+  Array.from(sel.options).forEach(o=>{const d=def(o.value),n=qAdm(o.value).length;o.textContent=d.name+(n?' ✓ ('+n+' rating'+(n===1?'':'s')+')':'')});
+  const all=(qabf[bid]&&qabf[bid].admins)||[];
+  if(!qThis(bid)&&all.length)qCur[bid]=all[all.length-1].id;
+  const as=$('qAdm'),akey=bid+'|'+all.map(a=>a.id+(a.who||'')+(a.date||'')).join(',')+'|'+qCur[bid];
+  if(as.dataset.key!==akey){
+    as.innerHTML=all.length?all.map((a,i)=>'<option value="'+esc(a.id)+'">'+esc(qLabel(a,i))+'</option>').join(''):'<option value="">(no rating yet)</option>';
+    as.value=qCur[bid]||'';as.dataset.key=akey;
+  }
+  const bk=bid+'|'+(qCur[bid]||'');
+  if(qBuilt!==bk){
+    qBuilt=bk;const q=qThis(bid)||{who:'',date:'',ans:blankAns()};$('qWho').value=q.who||'';$('qDate').value=q.date||'';
     const t=$('qTbl');t.innerHTML='<tr><th>#</th><th>Question about "'+esc(def(bid).name)+'"</th><th>Rating</th></tr>';
     QI.forEach((txt,i)=>{const r=t.insertRow();r.innerHTML='<td>'+(i+1)+'</td><td>'+esc(txt)+'</td><td><select><option value="">–</option><option value="X">X</option><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></td>';
       const se=r.querySelector('select');se.value=q.ans[i]??'';
-      se.onchange=()=>{const z=qabf[bid]||(qabf[bid]={who:$('qWho').value,ans:Array(25).fill('')});z.ans[i]=se.value;save();renderQRes()}});
+      se.onchange=()=>{const z=qThis(bid)||qNew(bid);z.who=z.who||$('qWho').value;z.ans[i]=se.value;qBuilt=bk;save();renderQabf()}});
   }
   renderQRes();
 }
-function renderQRes(){const bid=$('qBid').value;$('qRes').innerHTML=qHas(bid)?qBlock(bid,false,true):'<span class="hint">Answer the questions above to see the scores.</span>'}
+function renderQRes(){
+  const bid=$('qBid').value,n=qAdm(bid).length;
+  $('qRes').innerHTML=(client&&n?'<div class="hint">Collective result for this client: '+(n>1?'ratings are combined. ':'')+'The observation figures below pool every clip stored for the client.</div>':'')
+    +(n?qBlock(bid,false,true):(client?qEvidence(bid):'')+'<span class="hint">Answer the questions above to see the scores.</span>');
+}
 $('qBid').onchange=()=>{qBuilt=null;renderQabf()};
-$('qWho').onchange=()=>{const bid=$('qBid').value;if(!bid)return;const z=qabf[bid]||(qabf[bid]={who:'',ans:Array(25).fill('')});z.who=$('qWho').value;save();renderQRes()};
-$('qClear').onclick=()=>{const bid=$('qBid').value;if(bid&&qHas(bid)&&confirm('Clear all QABF answers for "'+def(bid).name+'"?')){delete qabf[bid];qBuilt=null;save();renderQabf()}};
+$('qAdm').onchange=()=>{const bid=$('qBid').value;qCur[bid]=$('qAdm').value;qBuilt=null;renderQabf()};
+$('qNewAdm').onclick=()=>{const bid=$('qBid').value;if(!bid)return;qNew(bid);qBuilt=null;$('qAdm').dataset.key='';save();renderQabf()};
+const qEditMeta=()=>{const bid=$('qBid').value;if(!bid)return;const z=qThis(bid)||qNew(bid);z.who=$('qWho').value;z.date=$('qDate').value;save();$('qAdm').dataset.key='';renderQabf()};
+$('qWho').onchange=qEditMeta;$('qDate').onchange=qEditMeta;
+$('qClear').onclick=()=>{
+  const bid=$('qBid').value,z=qThis(bid);
+  if(z&&confirm('Delete this rating ('+qLabel(z,0)+') for "'+def(bid).name+'"? This cannot be undone.')){
+    qabf[bid].admins=qabf[bid].admins.filter(a=>a!==z);delete qCur[bid];qBuilt=null;$('qAdm').dataset.key='';save();renderQabf()}
+};
 $('qCsv').onclick=()=>{
-  const rows=[['behaviour','rated_by','row','number','item_or_group','rating_or_total','items_scored']];
-  defs.filter(d=>qHas(d.id)).forEach(d=>{const q=qabf[d.id];
-    QI.forEach((t,i)=>rows.push([d.name,q.who,'item',i+1,t,q.ans[i]===''?'':q.ans[i],'']));
-    qscore(d.id).forEach((r,i)=>rows.push([d.name,q.who,'group',i+1,r.name,r.sum,r.n]))});
+  const rows=[['behaviour','rated_by','date','row','number','item_or_group','rating_or_total','items_scored']];
+  defs.filter(d=>qHas(d.id)).forEach(d=>{
+    const ad=qAdm(d.id);
+    ad.forEach((a,k)=>{
+      QI.forEach((t,i)=>rows.push([d.name,a.who||'Rating '+(k+1),a.date,'item',i+1,t,a.ans[i]===''?'':a.ans[i],'']));
+      qscoreAns([a.ans]).forEach((r,i)=>rows.push([d.name,a.who||'Rating '+(k+1),a.date,'group',i+1,r.name,r.sum,r.n]));
+    });
+    if(ad.length>1)qscoreAns(ad.map(a=>a.ans)).forEach((r,i)=>rows.push([d.name,'COMBINED ('+ad.length+' ratings)','','group',i+1,r.name,r.sum,r.n]));
+  });
   if(rows.length===1){alert('No QABF answers yet.');return}
   download(base()+'-qabf.csv',csv(rows),'text/csv');
 };
@@ -572,7 +676,7 @@ $('btnExportSum').onclick=()=>{
 $('btnSaveJson').onclick=()=>download(base()+'-session.json',JSON.stringify({fileName,defs,events,win,q:qabf},null,2),'application/json');
 $('btnLoadJson').onclick=()=>$('fileJson').click();
 $('fileJson').onchange=async e=>{
-  try{const o=JSON.parse(await e.target.files[0].text());defs=o.defs;events=o.events;win=o.win;qabf=o.q||{};fixDefs();fixEvents();nid=events.reduce((m,x)=>Math.max(m,x.id),0)+1;save();renderAll()}
+  try{const o=JSON.parse(await e.target.files[0].text());defs=o.defs;events=o.events;win=o.win;qabf=qNorm(o.q);fixDefs();fixEvents();nid=events.reduce((m,x)=>Math.max(m,x.id),0)+1;save();renderAll()}
   catch{alert('Could not read that session file.')}
   e.target.value='';
 };
@@ -804,7 +908,7 @@ buildChartBox();
 
 /* ---------- education report (parents / carers or staff) ---------- */
 const repKey=()=>'ba:rep:'+fileKey;
-function loadRep(){let o={};try{o=JSON.parse(LS.get(repKey())||'{}')}catch{}$('repTitle').value=o.t||'';$('repSum').value=o.s||'';$('repSteps').value=o.n||'';if(o.a)$('repAud').value=o.a}
+function loadRep(){let o={};try{o=JSON.parse(LS.get(repKey())||'{}')}catch{}$('repTitle').value=o.t||'';$('repSum').value=o.s||'';$('repSteps').value=o.n||'';if(o.a)$('repAud').value=o.a;if(client&&!$('repTitle').value)$('repTitle').value=client.label}
 function saveRep(){if(fileKey)LS.set(repKey(),JSON.stringify({t:$('repTitle').value,s:$('repSum').value,n:$('repSteps').value,a:$('repAud').value}))}
 ['repTitle','repSum','repSteps','repAud'].forEach(i=>$(i).addEventListener('change',saveRep));
 
@@ -973,6 +1077,122 @@ $('bEdu').onclick=async()=>{const m=$('eduMsg'),h=await eduHtml(m);if(h==null){m
 $('bEduPdf').onclick=async()=>{const m=$('eduMsg'),h=await eduHtml(m);if(h==null){m.textContent='';return}await pdfOf(h,eduName()+'.pdf',m)};
 $('bReportPdf').onclick=()=>pdfOf(buildReport(),base()+'-report.pdf',$('eduMsg'));
 
+/* ---------- client profiles (stored by the local server, outside the repository) ---------- */
+const sapi=async(u,o)=>{const r=await fetch('/api/store'+u,o);if(!r.ok){let m='';try{m=(await r.json()).error}catch{}throw new Error(m||('HTTP '+r.status))}return r};
+let storeOK=false,storeDir='',csTimer=null;
+const VT={mp4:'video/mp4',m4v:'video/x-m4v',webm:'video/webm',mov:'video/quicktime',mkv:'video/x-matroska',ogv:'video/ogg'};
+const videoType=f=>VT[(f.name.split('.').pop()||'').toLowerCase()]||f.type||'video/mp4';
+const cMsg=t=>{const e=$('cMsg');if(e)e.textContent=t};
+function syncCur(){if(!curClip)return;curClip.events=JSON.parse(JSON.stringify(events));curClip.win={in:win.in,out:win.out};curClip.dur=dur()||curClip.dur}
+const clipBody=c=>({fileName:c.fileName,size:c.size,type:c.type,dur:c.dur,note:c.note||'',win:c.win,events:c.events});
+function schedClientSave(){if(!client)return;clearTimeout(csTimer);csTimer=setTimeout(()=>{csTimer=null;pushNow(false)},600);cMsg('Saving…')}
+function pushNow(ka){
+  if(!client)return Promise.resolve();syncCur();
+  const cid=client.id,h={'content-type':'application/json'},r=[fetch('/api/store/clients/'+cid,{method:'PUT',keepalive:ka,headers:h,body:JSON.stringify({defs,qabf})})];
+  if(curClip)r.push(fetch('/api/store/clients/'+cid+'/clips/'+curClip.id,{method:'PUT',keepalive:ka,headers:h,body:JSON.stringify(clipBody(curClip))}));
+  return Promise.all(r).then(rs=>{if(rs.some(x=>!x.ok))throw new Error('x');cMsg('Saved to profile.');renderClient()}).catch(()=>cMsg('Could not save to the profile. Is the server running?'));
+}
+addEventListener('pagehide',()=>{if(client&&csTimer){clearTimeout(csTimer);csTimer=null;pushNow(true)}});
+function clientOpen(f,keep){
+  const found=cClips.find(c=>c.fileName===f.name&&c.size===f.size);
+  if(found){
+    curClip=found;events=JSON.parse(JSON.stringify(found.events||[]));win=found.win&&found.win.out?{...found.win}:{in:0,out:0};
+    if(keep)cMsg('This video is already stored for this client, so its saved coding was kept and the open coding was not added.');
+  }else{
+    curClip={id:crypto.randomUUID(),fileName:f.name,size:f.size,type:videoType(f),dur:0,added:new Date().toISOString(),events:keep?events:[],win:keep?win:{in:0,out:0},hasVideo:false};
+    cClips.push(curClip);
+    if($('cKeep').checked)uploadVideo(curClip,f);
+  }
+  nid=events.reduce((m,e)=>Math.max(m,+e.id||0),0)+1;fixEvents();
+  schedClientSave();renderClient();
+}
+async function uploadVideo(c,f){
+  try{
+    syncCur();await sapi('/clients/'+client.id+'/clips/'+c.id,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(clipBody(c))});
+    await new Promise((res,rej)=>{
+      const x=new XMLHttpRequest();x.open('PUT','/api/store/clients/'+client.id+'/clips/'+c.id+'/video');x.setRequestHeader('content-type',videoType(f));
+      x.upload.onprogress=e=>{if(e.lengthComputable)cMsg('Saving a copy of the video… '+Math.round(e.loaded/e.total*100)+'%')};
+      x.onload=()=>{if(x.status<300)res();else{let m='HTTP '+x.status;try{m=JSON.parse(x.responseText).error||m}catch{}rej(new Error(m))}};
+      x.onerror=()=>rej(new Error('network error'));x.send(f);
+    });
+    c.hasVideo=true;cMsg('Video copy saved to the profile.');
+  }catch(e){cMsg('Could not save a copy of the video ('+e.message+'). The coding is still saved.')}
+  renderClient();
+}
+async function openStored(c){
+  cMsg('Loading clip…');
+  try{const r=await sapi('/clients/'+client.id+'/clips/'+c.id+'/video'),b=await r.blob();openVideo(new File([b],c.fileName,{type:b.type||c.type}));cMsg('')}
+  catch(e){cMsg('Could not load that clip ('+e.message+').')}
+}
+function closeVideo(){try{vid.pause()}catch{}vid.removeAttribute('src');try{vid.load()}catch{}curFile=null;fileName='';fileKey='';curClip=null;events=[];win={in:0,out:0};$('drop').hidden=false;$('player').hidden=true}
+async function refreshClients(selectId){
+  const list=await (await sapi('/clients')).json(),sel=$('cSel');
+  sel.innerHTML='<option value="">No client (this video only)</option>'+list.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.label)+' ('+c.clips+' clip'+(c.clips===1?'':'s')+')</option>').join('');
+  sel.value=selectId!==undefined?selectId:(client?client.id:'');
+}
+async function setClient(id){
+  if(client){clearTimeout(csTimer);csTimer=null;await pushNow(false)}
+  const open=curFile&&!client?{defs:defs.map(d=>({...d})),events:events.slice(),win:{...win},qabf,file:curFile}:null;
+  if(!id){
+    client=null;cClips=[];curClip=null;LS.set('ba:client','');
+    closeVideo();const d=LS.get('ba:defs');try{defs=d?JSON.parse(d):(mkDefs(EXAMPLE),defs)}catch{mkDefs(EXAMPLE)}fixDefs();qabf={};
+    renderAll();renderClient();return;
+  }
+  const j=await (await sapi('/clients/'+id)).json();
+  if(!open||!confirm('Add the video that is open ("'+open.file.name+'") and its coding to "'+j.client.label+'"? Choose Cancel to close it instead.'))closeVideo();
+  client=j.client;cClips=j.clips;curClip=null;
+  if(client.defs&&client.defs.length)defs=client.defs;else{mkDefs(EXAMPLE);client.defs=defs}
+  fixDefs();qabf=qNorm(client.qabf);qCur={};qBuilt=null;LS.set('ba:client',id);
+  if(open&&curFile){
+    const idmap={};
+    open.defs.forEach(ld=>{let t=defs.find(d=>d.name.toLowerCase()===ld.name.toLowerCase());if(!t){t={...ld,id:'b'+Date.now()+Math.random().toString(36).slice(2,6),color:COLORS[defs.length%COLORS.length]};defs.push(t)}idmap[ld.id]=t.id});
+    events=open.events.map(e=>({...e,bid:idmap[e.bid]||e.bid}));win=open.win;
+    Object.entries(qNorm(open.qabf)).forEach(([lb,v])=>{const nb=idmap[lb];if(!nb)return;(qabf[nb]=qabf[nb]||{admins:[]}).admins.push(...v.admins)});
+    clientOpen(curFile,true);
+  }
+  schedClientSave();renderAll();renderClient();
+}
+function renderClient(){
+  const on=!!client;$('cNone').hidden=on;$('cBody').hidden=!on;if(!on)return;
+  $('cName').textContent=client.label;
+  $('cWhere').textContent='Stored unencrypted on this computer in '+storeDir+'. Use initials or a client code where you can, and protect the computer (sign-in, BitLocker). The name also pre-fills the report\'s Name/ID box.';
+  const t=$('cClipTbl');t.innerHTML='<tr><th>Video file</th><th>Added</th><th>Window</th><th>Entries</th><th>Video copy</th><th></th></tr>';
+  clipData().forEach(c=>{
+    const r=t.insertRow(),cur=curClip&&c.id===curClip.id,a=(c.win&&c.win.in)||0,b=(c.win&&c.win.out)||c.dur||0;
+    r.innerHTML='<td>'+esc(c.fileName)+(cur?' <span class="tag ok">open</span>':'')+'</td><td>'+esc((c.added||'').slice(0,10))+'</td><td>'+fmt(a)+' – '+fmt(b)+'</td><td>'+(c.events||[]).filter(live).length+'</td><td>'+(c.hasVideo?'stored':'not stored')+'</td><td style="white-space:nowrap"><button class="sm op"'+(c.hasVideo&&!cur?'':' disabled')+(c.hasVideo?'':' title="Drop the original file to keep coding this clip"')+'>Open</button> <button class="sm rm">Remove…</button></td>';
+    r.querySelector('.op').onclick=()=>openStored(c);
+    r.querySelector('.rm').onclick=async()=>{
+      if(!confirm('Permanently delete this clip\'s coding'+(c.hasVideo?' and its stored video':'')+' from "'+client.label+'"? This cannot be undone.'))return;
+      try{await sapi('/clients/'+client.id+'/clips/'+c.id,{method:'DELETE'});cClips=cClips.filter(x=>x.id!==c.id);if(curClip&&curClip.id===c.id){curClip=null;closeVideo()}cMsg('Clip removed.');renderAll();renderClient();refreshClients()}catch(e){cMsg('Could not remove it ('+e.message+').')}
+    };
+  });
+  if(!cClips.length){const r=t.insertRow();r.innerHTML='<td colspan="6" class="hint">No clips yet. Choose or drop a video to start.</td>'}
+  const p=$('cPoolTbl');p.innerHTML='<tr><th>Behaviour</th><th>Seen in clips</th><th>Total count</th><th>Minutes watched</th><th>Per min</th><th>Total s (duration types)</th></tr>';
+  let any=false;defs.forEach(d=>{const P=pooled(d.id);if(!P.count)return;any=true;const r=p.insertRow();
+    r.innerHTML='<td><span class="dot" style="background:'+d.color+'"></span>'+esc(d.name)+'</td><td>'+P.seen+' of '+P.clips+'</td><td>'+P.count+'</td><td>'+P.minutes.toFixed(1)+'</td><td>'+(P.rate==null?'–':P.rate.toFixed(1))+'</td><td>'+(d.type==='duration'?P.total.toFixed(0):'–')+'</td>'});
+  if(!any){const r=p.insertRow();r.innerHTML='<td colspan="6" class="hint">Nothing recorded yet.</td>'}
+}
+$('cSel').onchange=async()=>{try{await setClient($('cSel').value)}catch(e){alert('Could not open that client ('+e.message+').')}};
+$('cNew').onclick=async()=>{
+  if(!storeOK){alert('Client profiles need the local server. Run npm start in the behaviour-analyser folder and open the address it prints.');return}
+  const label=(prompt('Client name or ID (initials or a client code is best):')||'').trim();if(!label)return;
+  try{const c=await (await sapi('/clients',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({label,defs:(mkDefs(EXAMPLE),defs)})})).json();await refreshClients(c.id);await setClient(c.id)}
+  catch(e){alert('Could not create the client ('+e.message+').')}
+};
+$('cRename').onclick=async()=>{
+  const label=(prompt('New name or ID:',client.label)||'').trim();if(!label)return;
+  try{await sapi('/clients/'+client.id,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({label})});client.label=label;await refreshClients(client.id);renderClient()}catch(e){alert('Could not rename ('+e.message+').')}
+};
+$('cDelete').onclick=async()=>{
+  if((prompt('This permanently deletes "'+client.label+'", every coded clip, all QABF ratings and any stored videos. It cannot be undone.\n\nType DELETE to confirm:')||'')!=='DELETE')return;
+  try{clearTimeout(csTimer);csTimer=null;const id=client.id;await sapi('/clients/'+id,{method:'DELETE'});client=null;await setClient('');await refreshClients('')}catch(e){alert('Could not delete ('+e.message+').')}
+};
+async function storeProbe(){
+  try{const j=await (await sapi('/info')).json();storeOK=true;storeDir=j.dir;await refreshClients('');
+    const last=LS.get('ba:client');if(last&&[...$('cSel').options].some(o=>o.value===last)){$('cSel').value=last;await setClient(last)}}
+  catch{storeOK=false;$('cPick').hidden=true;$('cNew').hidden=true;$('cNone').textContent='Client profiles need the local server (npm start). Without it, each video is kept on its own in this browser.'}
+}
+
 /* ---------- AI-drafted clinician summary and next steps (human edits before use) ---------- */
 function draftFacts(){
   const a=win.in,b=win.out||dur(),L=b-a,iv=Math.max(1,+$('ivl').value||10),S=summary(),ev=clipped();
@@ -993,7 +1213,8 @@ function draftFacts(){
   if(ev.length&&nI>1&&peak>0)L1.push('','Busiest '+iv+'-second period: '+fmt(a+pi*iv)+' to '+fmt(Math.min(b,a+(pi+1)*iv))+' ('+peak+' entries).');
   const qs=defs.filter(d=>qHas(d.id));
   if(qs.length){L1.push('','QABF informant ratings (each group total out of 15; items marked doesn\'t apply are left out):');
-    qs.forEach(d=>L1.push('- '+d.name+': '+qscore(d.id).map(r=>r.name+' '+r.sum+' ('+r.n+' of 5 scored)').join(', ')))}
+    qs.forEach(d=>L1.push('- '+d.name+(qAdm(d.id).length>1?' (combined from '+qAdm(d.id).length+' ratings)':'')+': '+qgroups(d.id).map(r=>r.name+' '+qnum(r.sum)+' ('+r.n+' of 5 scored)').join(', ')))}
+  if(client){const ps=defs.map(d=>({d,P:pooled(d.id)})).filter(x=>x.P.count>0);if(ps.length){L1.push('','Across all '+clipData().length+' clips stored for this client:');ps.forEach(x=>L1.push('- '+x.d.name+': '+x.P.count+' times in '+x.P.minutes.toFixed(1)+' minutes watched ('+(x.P.rate==null?'-':x.P.rate.toFixed(1))+'/min), seen in '+x.P.seen+' of '+x.P.clips+' clips'))}}
   const note=$('draftNote').value.trim();if(note)L1.push('','Clinician note: '+note);
   return L1.join('\n');
 }
@@ -1124,6 +1345,7 @@ probePromise=aiProbe();
 })();
 
 renderAll();
+storeProbe();
 </script>
 </body>
 </html>

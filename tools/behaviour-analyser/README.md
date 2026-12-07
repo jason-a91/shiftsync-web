@@ -84,6 +84,31 @@ incomplete or not directly comparable. It deliberately gives no diagnostic cut-o
   plain-language meanings, the staff version adds the full question table.
 - It is an informant screening tool, not a diagnosis, and does not replace observation or a functional assessment.
 
+## Client profiles
+
+Pick or create a client in the header (needs the server). Everything for that client is then saved to a
+profile on this computer, not in the browser, so it survives restarts, other ports and other browsers:
+
+- **Behaviour definitions** belong to the client, so a behaviour means the same thing in every clip.
+- **Coded clips**: each video you open for the client is saved with its entries and analysis window. Open it
+  again from the **Client profile** card. Videos opened for a client are also copied into the profile
+  (untick *Keep a copy* to save only the coding; then drop the original file again to keep working on it).
+- **QABF ratings** belong to the client and behaviour. Add one rating per person (parent, teacher, clinician).
+  Ratings are shown side by side and combined: each question is averaged across raters (X ignored) and the
+  five questions in a group are then added up (max 15). It is a descriptive summary, not standard QABF scoring.
+- **All clips together**: for each behaviour, the number of clips it appeared in, total count, minutes watched
+  and rate, plus the most common antecedents and consequences across clips. This sits beside the QABF and in
+  the reports and AI draft, so the ratings can be read against the observations.
+- With *No client*, each video is still kept on its own in the browser, as before. Opening a video and then
+  choosing a client offers to add that video and its coding (and QABF) to the client.
+- Delete a clip or client from the profile card. Deleting is permanent and removes stored videos too.
+
+**Where the files are:** `%LOCALAPPDATA%\BehaviourAnalyser` on Windows (`~/.behaviour-analyser` elsewhere), outside
+this repository, or the folder in `BA_DATA`. The server prints it at start-up. Files are **not encrypted**: protect
+the computer (sign-in, BitLocker) as you would any client record, and back the folder up if you need to. Stored
+videos are limited to 1500 MB each (`BA_MAX_CLIP_MB`). If two browser tabs edit the same client, the last save wins.
+The client's name is only used inside the tool and to pre-fill the report's Name/ID box. It is never sent to Claude.
+
 ## Branding
 
 The department logo (a redesigned vector version) is in `assets/logo.svg` (full lockup) and

@@ -11,6 +11,7 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import Anthropic from '@anthropic-ai/sdk';
+import { handleStore, DATA_DIR } from './store.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 5177;
@@ -246,6 +247,14 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(fs.readFileSync(path.join(here, 'index.html')));
     }
+    if (url.pathname.startsWith('/api/store/')) {
+      // Client data: only this computer (blocks DNS rebinding), only this page (blocks other websites).
+      if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host || '')) return send(res, 403, { error: 'Forbidden' });
+      const origin = req.headers.origin;
+      if (origin && origin !== `http://${req.headers.host}`) return send(res, 403, { error: 'Forbidden' });
+      if (req.headers['sec-fetch-site'] === 'cross-site') return send(res, 403, { error: 'Forbidden' });
+      if (await handleStore(req, res, url)) return;
+    }
     if (req.method === 'GET' && url.pathname === '/api/status') {
       return send(res, 200, { ok: true, mock: MOCK, model: MOCK ? 'mock' : MODEL, whisper: MOCK ? 'mock' : WHISPER });
     }
@@ -289,5 +298,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
+  console.log(`Client profiles are stored in: ${DATA_DIR}`);
   console.log(`Behaviour Analyser: http://127.0.0.1:${PORT}  (${MOCK ? 'MOCK mode - nothing is sent to Claude' : 'model ' + MODEL})`);
 });
