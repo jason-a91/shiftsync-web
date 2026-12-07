@@ -26,13 +26,27 @@ of the browser. Set `BA_MODEL` to use a different model (default `claude-opus-5-
 1. Pick the analysis window (Set start `[` / Set end `]`) and a frame interval, then **Prepare frames**.
 2. Review the thumbnails of exactly what will be sent, tick the consent box, then **Send to Claude**.
    Consent is asked again for every run.
-3. Frames go to Claude in chunks with your behaviour names and written definitions. Suggestions come back
+3. Frames go to Claude in chunks with your behaviour names and written definitions, plus audio loudness and the speech transcript (see below). Suggestions come back
    as `AI` rows in the log with a confidence and what the model says it saw.
 4. Suggestions do **not** count in the summary, timeline totals or CSV until you accept them (✓).
    Reject with ✕. The CSV has a `source` column (`manual` / `ai-accepted`).
 
 Write a clear operational definition for each behaviour (Behaviour definitions panel). It is sent with every
 request and is the biggest factor in suggestion quality.
+
+## Audio (loudness and speech)
+
+- **Loudness row:** the page decodes the audio track in the browser and draws loudness over time. Red marks
+  moments at least 12 dB above the clip's typical level. Loud is not the same as aggressive.
+- **Speech transcript:** the server transcribes speech on this computer with Whisper (`Xenova/whisper-base`,
+  multilingual, downloaded on first use and then cached). Set `BA_WHISPER=Xenova/whisper-small` for better
+  accuracy, or `BA_LANG=english` to skip language detection. It is slower on long clips and is capped at
+  about 15 minutes of audio. It can be wrong, especially with children's speech, accents and background noise.
+- **What Claude receives:** per frame interval, the loudness (peak and mean dBFS), plus the transcript text
+  if "Include speech transcript" is ticked. The audio itself is never sent. You can see the transcript before
+  you send. Spoken words can identify people, and names are not removed.
+- Turn off "Transcribe speech on this computer" to skip transcription. Loudness still works without the
+  server (open `index.html` directly).
 
 ## Motion energy
 

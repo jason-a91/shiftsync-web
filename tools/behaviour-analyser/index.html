@@ -105,11 +105,14 @@ progress{width:160px}
       <label>Extra context <input type="text" id="aiCtx" size="26" maxlength="300" placeholder="optional, e.g. 'classroom, 2 people'"></label>
       <button id="bPrep" disabled>Prepare frames</button>
       <label><input type="checkbox" id="aiAuto" checked> Prepare automatically when a video loads</label>
+      <label><input type="checkbox" id="aiTrans" checked> Transcribe speech on this computer</label>
     </div>
     <div id="aiPrep" hidden>
       <div class="hint" id="aiPrepInfo"></div>
       <div class="strip" id="aiStrip"></div>
-      <div class="warn">These exact frames will be sent to Claude (an external service). Only send footage you have consent to use this way, or that is de-identified. Frames are shrunk but <b>not</b> blurred.</div>
+      <div class="row"><label><input type="checkbox" id="aiUseSpeech" checked> Include speech transcript</label><span class="hint" id="speechState"></span></div>
+      <div class="hint" id="aiSpeech" style="max-height:96px;overflow:auto;white-space:pre-wrap"></div>
+      <div class="warn">These exact frames, the audio loudness numbers and (if ticked) the speech transcript above will be sent to Claude (an external service). Spoken words can identify people. Only send footage you have consent to use this way, or that is de-identified. Frames are shrunk but <b>not</b> blurred, and names in speech are <b>not</b> removed.</div>
       <div class="row">
         <button id="bSend" class="pri" disabled>I confirm this footage is consented or de-identified: send to Claude</button>
         <button id="bAiCancel">Cancel</button>
@@ -125,10 +128,11 @@ progress{width:160px}
     <canvas id="tl" height="10"></canvas>
     <div class="row">
       <span class="hint" id="motionStat">Motion energy: not analysed yet</span>
+      <span class="hint" id="audioStat">Audio: not analysed yet</span>
       <label class="hint">Burst threshold <input type="range" id="motThr" min="10" max="95" value="50" style="vertical-align:middle"></label>
       <button class="sm" id="bMotion">Re-run motion analysis</button>
     </div>
-    <div class="hint">Motion energy is the amount of change between frames, computed on this computer. Camera movement, people walking through and lighting changes also count as motion, so read it alongside the video.</div>
+    <div class="hint">Motion energy is the amount of change between frames, computed on this computer. Camera movement, people walking through and lighting changes also count as motion, so read it alongside the video. The audio row shows loudness only (red = at least 12 dB above the clip's typical level); loud is not the same as aggressive.</div>
   </div>
 </section>
 
@@ -165,7 +169,7 @@ const EXAMPLE=[
  {name:'Crying / distress',key:'6',type:'duration',definition:'Crying, screaming or visible distress.'},
  {name:'On-task engagement',key:'7',type:'duration',definition:'Looking at and working on the assigned activity.'},
 ];
-let defs=[],events=[],win={in:0,out:0},fileKey='',fileName='',nid=1,sel=null;
+let defs=[],events=[],win={in:0,out:0},fileKey='',fileName='',nid=1,sel=null,curFile=null;
 
 function mkDefs(a){defs=a.map((d,i)=>({id:'b'+(i+1),color:COLORS[i%COLORS.length],definition:'',...d}))}
 const fixDefs=()=>defs.forEach(d=>{if(d.definition==null)d.definition=''});
@@ -191,7 +195,7 @@ function loadSaved(){
 /* ---------- video ---------- */
 function openVideo(f){
   if(!f)return;
-  fileName=f.name;fileKey=f.name+'|'+f.size;
+  curFile=f;fileName=f.name;fileKey=f.name+'|'+f.size;
   vid.src=URL.createObjectURL(f);
   events=[];win={in:0,out:0};loadSaved();
   $('drop').hidden=true;$('player').hidden=false;
@@ -265,7 +269,7 @@ function summary(){
 }
 
 /* ---------- rendering ---------- */
-function renderAll(){motionSummary();renderBar();renderDefs();renderLog();renderSum();renderLists();drawTL();tick();
+function renderAll(){motionSummary();audioSummary();renderSpeech();renderBar();renderDefs();renderLog();renderSum();renderLists();drawTL();tick();
   $('winLbl').textContent=fmt(win.in)+' – '+fmt(win.out||dur())+'  ('+((win.out||dur())-win.in).toFixed(1)+'s)'}
 function renderBar(){
   $('bbar').innerHTML='';
@@ -337,15 +341,15 @@ $('ivl').onchange=renderSum;
 
 /* timeline */
 function drawTL(){
-  const c=$('tl'),rowH=22,pad=16,MH=motion.length?40:0,n=Math.max(defs.length,1);
-  const w=c.clientWidth||600,dpr=devicePixelRatio||1,h=n*rowH+pad*2+MH;
+  const c=$('tl'),rowH=22,pad=16,MH=motion.length?40:0,AH=audio.length?36:0,n=Math.max(defs.length,1);
+  const w=c.clientWidth||600,dpr=devicePixelRatio||1,h=n*rowH+pad*2+MH+AH;
   c.style.height=h+'px';c.width=w*dpr;c.height=h*dpr;
   const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
   const D=dur()||1,X=t=>t/D*w;
   g.fillStyle='#eef1f5';g.fillRect(X(win.in),0,X((win.out||D))-X(win.in),h);
   g.font='11px system-ui';
   defs.forEach((d,i)=>{
-    const y=pad+MH+i*rowH;g.fillStyle='#0000000d';g.fillRect(0,y+rowH-1,w,1);
+    const y=pad+MH+AH+i*rowH;g.fillStyle='#0000000d';g.fillRect(0,y+rowH-1,w,1);
     g.fillStyle=d.color;
     events.filter(e=>e.bid===d.id).forEach(e=>{
       const end=e.end==null?vid.currentTime:e.end;
@@ -364,6 +368,11 @@ function drawTL(){
     motion.forEach(m=>{if(m.v/motionScale>=thr){const x=X(m.t);g.fillRect(x-1,top+bh*(1-Math.min(1,m.v/motionScale)),2.5,bh*Math.min(1,m.v/motionScale))}});
     g.strokeStyle='#ea580c';g.setLineDash([3,3]);g.lineWidth=1;g.beginPath();g.moveTo(0,top+bh*(1-thr));g.lineTo(w,top+bh*(1-thr));g.stroke();g.setLineDash([]);
     g.fillStyle='#6b7685';g.fillText('motion energy',4,12);
+  }
+  if(AH){
+    const top=MH+4,bh=AH-8,bw=Math.max(1.5,w/Math.max(audio.length,1));
+    audio.forEach(a=>{const lv=Math.max(0,Math.min(1,(a.db+60)/60));g.fillStyle=a.db>=audioInfo.typical+12?'#be123c':'#0d9488';g.fillRect(X(a.t),top+bh*(1-lv),bw,bh*lv)});
+    g.fillStyle='#6b7685';g.fillText('audio loudness',4,MH+12);
   }
   g.fillStyle='#0f172a';g.fillRect(X(vid.currentTime||0)-1,0,2,h);
   g.fillStyle='#6b7685';[0,.25,.5,.75,1].forEach(f=>g.fillText(fmt(D*f),Math.min(w-40,f*w+2),h-3));
@@ -441,9 +450,72 @@ function motionSummary(){
 }
 $('motThr').oninput=()=>{motionSummary();drawTL()};
 $('bMotion').onclick=runMotion;
-vid.addEventListener('loadedmetadata',()=>{motion=[];runMotion().then(()=>{if(aiOK&&$('aiAuto').checked&&!$('player').hidden)prepFrames(true)})});
+vid.addEventListener('loadedmetadata',()=>{motion=[];Promise.all([runMotion(),loadAudio()]).then(()=>{if(aiOK&&$('aiAuto').checked&&!$('player').hidden)prepFrames(true)})});
 $('aiAuto').checked=LS.get('ba:auto')!=='0';
 $('aiAuto').onchange=()=>LS.set('ba:auto',$('aiAuto').checked?'1':'0');
+
+/* ---------- audio loudness + speech (on-device) ---------- */
+let audio=[],audioInfo={typical:-60,max:-60},pcm16=null,speech=null,speechState='off',audioRun=0,probePromise=Promise.resolve();
+async function loadAudio(){
+  const my=++audioRun;audio=[];speech=null;pcm16=null;speechState='off';
+  const st=$('audioStat');
+  if(!curFile){st.textContent='Audio: not analysed yet';return}
+  if(curFile.size>400*1024*1024){st.textContent='Audio: file is too large to analyse here (over 400 MB)';return}
+  st.textContent='Audio: analysing…';
+  try{
+    const ab=await curFile.arrayBuffer();
+    const ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:16000});
+    const dec=await ctx.decodeAudioData(ab);ctx.close();
+    if(my!==audioRun)return;
+    const n=dec.length,ch=dec.numberOfChannels,mono=new Float32Array(n);
+    for(let c=0;c<ch;c++){const d=dec.getChannelData(c);for(let i=0;i<n;i++)mono[i]+=d[i]/ch}
+    pcm16=mono;
+  }catch{ if(my===audioRun)st.textContent='Audio: no audio track found, or this format cannot be decoded here';return }
+  const step=3200,out=[],dbs=[];let mx=-120;
+  for(let i=0;i*step<pcm16.length;i++){
+    let sum=0,pk=0;const e=Math.min(pcm16.length,(i+1)*step);
+    for(let j=i*step;j<e;j++){const v=pcm16[j];sum+=v*v;const a=Math.abs(v);if(a>pk)pk=a}
+    const rms=Math.sqrt(sum/Math.max(1,e-i*step)),db=20*Math.log10(Math.max(rms,1e-6)),pdb=20*Math.log10(Math.max(pk,1e-6));
+    out.push({t:+(i*0.2).toFixed(2),db,pk:pdb});dbs.push(db);mx=Math.max(mx,pdb);
+  }
+  const sorted=[...dbs].sort((a,b)=>a-b);
+  audio=out;audioInfo={typical:sorted[Math.floor(sorted.length/2)]??-60,max:mx};
+  audioSummary();drawTL();
+  await probePromise;
+  if(aiOK&&$('aiTrans').checked)runTranscribe(my); // runs in the background; Send waits for it
+}
+function audioSummary(){
+  const st=$('audioStat');if(!audio.length)return;
+  const a=win.in,b=win.out||dur(),m=audio.filter(x=>x.t>=a&&x.t<=b);if(!m.length)return;
+  let n=0,inL=false,pk=-120;
+  m.forEach(x=>{const lo=x.db>=audioInfo.typical+12;if(lo&&!inL)n++;inL=lo;pk=Math.max(pk,x.pk)});
+  st.textContent='Audio (window): '+n+' loud moment'+(n===1?'':'s')+', peak '+pk.toFixed(0)+' dBFS';
+}
+async function runTranscribe(my){
+  speechState='pending';updateSend();renderSpeech();
+  const lim=Math.min(pcm16.length,16000*900),part=pcm16.subarray(0,lim);
+  try{
+    const r=await fetch('/api/transcribe',{method:'POST',headers:{'content-type':'application/octet-stream'},body:part.buffer.slice(part.byteOffset,part.byteOffset+part.byteLength)});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+    if(my!==audioRun)return;
+    speech=Array.isArray(j.chunks)?j.chunks:[];speechState='done';
+  }catch(e){if(my!==audioRun)return;speech=null;speechState='failed';$('speechState').dataset.err=e.message}
+  updateSend();renderSpeech();
+}
+function renderSpeech(){
+  const h=$('speechState'),box=$('aiSpeech');if(!h)return;
+  const a=win.in,b=win.out||dur();
+  if(speechState==='pending'){h.textContent='Transcribing on this computer… (the first run downloads a speech model)';box.textContent='';return}
+  if(speechState==='failed'){h.textContent='Transcription failed: '+($('speechState').dataset.err||'unknown error')+'. You can still send frames and loudness.';box.textContent='';return}
+  if(speechState!=='done'){h.textContent=pcm16?'Transcription is off.':(audio.length?'':'No audio available.');box.textContent='';return}
+  const lines=speech.filter(x=>x.end>=a&&x.start<=b);
+  h.textContent=lines.length?lines.length+' speech segment'+(lines.length===1?'':'s')+' in the window (automatic, may be wrong)':'No speech detected in the window.';
+  box.textContent=lines.map(x=>'['+fmt(x.start)+'] '+x.text).join('\n');
+}
+function updateSend(){$('bSend').disabled=!aiFrames.length||speechState==='pending'}
+$('aiTrans').checked=LS.get('ba:trans')!=='0';
+$('aiTrans').onchange=()=>{LS.set('ba:trans',$('aiTrans').checked?'1':'0');if($('aiTrans').checked&&pcm16&&aiOK&&speechState!=='pending'&&speechState!=='done')runTranscribe(audioRun)};
 
 /* ---------- AI suggestions ---------- */
 let aiOK=false,aiFrames=[],aiCancel=false;
@@ -480,15 +552,26 @@ async function prepFrames(auto){
   if(!aiFrames.length){$('aiPrep').hidden=true;return}
   $('aiPrepInfo').textContent=aiFrames.length+' frames, one every '+$('aiIvl').value+' s, from '+fmt(win.in)+' to '+fmt(win.out||dur())+'. Review them below before sending.';
   $('aiStrip').innerHTML=aiFrames.map(f=>'<figure><img src="'+f.url+'">'+f.t.toFixed(1)+'s</figure>').join('');
-  $('bSend').disabled=false;
-  $('aiMsg').textContent='Frames are ready. Check the thumbnails, then confirm to send.';
+  updateSend();
+  $('aiMsg').textContent=speechState==='pending'?'Frames are ready. Waiting for the speech transcript before you can send…':'Frames are ready. Check the thumbnails and transcript, then confirm to send.';
 }
 $('bAiCancel').onclick=()=>{aiCancel=true;aiFrames=[];$('aiPrep').hidden=true;$('aiProg').hidden=true;$('bSend').disabled=true};
 
 const CHUNK=20,OVERLAP=2;
+function audioPayload(frames){
+  const o={};
+  const ivl=frames.length>1?frames[1].t-frames[0].t:+$('aiIvl').value,tEnd=frames[frames.length-1].t+ivl;
+  if(audio.length){
+    o.audio={typical:audioInfo.typical,max:audioInfo.max,rows:frames.map(f=>{
+      const w=audio.filter(x=>x.t>=f.t&&x.t<f.t+ivl);
+      return {t:f.t,peak:w.length?Math.max(...w.map(x=>x.pk)):-120,mean:w.length?w.reduce((s,x)=>s+x.db,0)/w.length:-120}})};
+  }
+  if($('aiUseSpeech').checked&&speechState==='done')o.speech=speech.filter(x=>x.end>=frames[0].t&&x.start<=tEnd);
+  return o;
+}
 async function sendChunk(frames){
   const r=await fetch('/api/analyse',{method:'POST',headers:{'content-type':'application/json'},
-    body:JSON.stringify({frames:frames.map(f=>({t:f.t,data:f.data})),defs:defs.map(d=>({name:d.name,type:d.type,definition:d.definition||''})),context:$('aiCtx').value})});
+    body:JSON.stringify(Object.assign({frames:frames.map(f=>({t:f.t,data:f.data})),defs:defs.map(d=>({name:d.name,type:d.type,definition:d.definition||''})),context:$('aiCtx').value},audioPayload(frames)))});
   const j=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
   return j.observations||[];
@@ -532,7 +615,7 @@ $('bSend').onclick=async()=>{
   P.hidden=true;$('aiPrep').hidden=true;
   $('aiMsg').textContent=added+' suggestion'+(added===1?'':'s')+' added to the log for review.'+(failed.length?' Problems: '+failed.join('; '):'');
 };
-aiProbe();
+probePromise=aiProbe();
 
 renderAll();
 </script>

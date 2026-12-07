@@ -16,6 +16,9 @@ const MODEL = process.env.BA_MODEL || 'claude-opus-5-5';
 const MOCK = process.argv.includes('--mock') || process.env.MOCK === '1';
 const MAX_BODY = 30 * 1024 * 1024;
 const MAX_FRAMES = 40;
+const WHISPER = process.env.BA_WHISPER || 'Xenova/whisper-base'; // multilingual; BA_WHISPER=Xenova/whisper-small is more accurate
+const WHISPER_LANG = process.env.BA_LANG || undefined;           // e.g. 'english'; default is auto-detect
+const MAX_AUDIO_BYTES = 64 * 1024 * 1024;                          // 16 kHz mono float32, about 16 minutes
 
 const client = MOCK ? null : new Anthropic(); // zero-arg: env key or `ant auth login` profile
 
@@ -23,7 +26,8 @@ const SYSTEM = `You assist a behaviour clinician who is reviewing a short video 
 
 Report only what is directly visible in the frames. Describe observable actions, not intent, diagnosis or cause. Match observations against the supplied behaviour definitions and use the exact behaviour names given. If a behaviour is ambiguous, partly out of frame, or the frames are too sparse to tell, lower the confidence or leave it out - a missed suggestion costs the clinician less than a false one. Frames are sampled, so anything shorter than the interval can be missed; do not claim to have seen continuous movement.
 
-For "duration" behaviours give start and end times covering the frames in which it is visible. For "event" behaviours give the time of the frame where it is visible and set end equal to start. Give confidence as a number from 0 to 1. Add a short "evidence" phrase describing what you can see. If something clearly happened just before or just after (a demand, a person approaching, an object removed), put it in antecedent / consequence; otherwise leave them empty. The clinician reviews every suggestion before it is used.`;
+For "duration" behaviours give start and end times covering the frames in which it is visible. For "event" behaviours give the time of the frame where it is visible and set end equal to start. Give confidence as a number from 0 to 1. Add a short "evidence" phrase describing what you can see. If something clearly happened just before or just after (a demand, a person approaching, an object removed), put it in antecedent / consequence; otherwise leave them empty. You may also be given audio information measured on the clinician's computer: loudness per frame interval (dBFS, with the clip's typical and maximum level) and an automatic speech transcript. Loudness only shows volume, not content: a loud moment alone is not evidence of aggression or distress. The transcript is machine-generated and can be wrong, especially for children's speech, accents, overlapping voices and background noise. Use audio only to support or lower confidence in what the frames show, say in "evidence" when a suggestion rests on audio, and never invent speech that is not in the transcript.
+The clinician reviews every suggestion before it is used.`;
 
 const SCHEMA = {
   type: 'object',
@@ -50,16 +54,16 @@ const SCHEMA = {
   },
 };
 
-function readBody(req) {
+function readBody(req, max = MAX_BODY, raw = false) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) { reject(Object.assign(new Error('Request too large'), { status: 413 })); req.destroy(); return; }
+      if (size > max) { reject(Object.assign(new Error('Request too large'), { status: 413 })); req.destroy(); return; }
       chunks.push(c);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => resolve(raw ? Buffer.concat(chunks) : Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
   });
 }
@@ -79,8 +83,30 @@ function mockObservations(frames, defs) {
   return out;
 }
 
+let asrPromise = null;
+function getAsr() {
+  if (!asrPromise) {
+    asrPromise = import('@huggingface/transformers')
+      .then(({ pipeline }) => pipeline('automatic-speech-recognition', WHISPER, { dtype: 'q8' }))
+      .catch((e) => { asrPromise = null; throw e; });
+  }
+  return asrPromise;
+}
+
+async function transcribe(buf) {
+  if (buf.length < 4 || buf.length % 4) throw Object.assign(new Error('Bad audio'), { status: 400 });
+  const pcm = new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
+  if (MOCK) return { chunks: [{ start: 3.5, end: 5.0, text: '[MOCK] example speech' }], mock: true };
+  const asr = await getAsr();
+  const out = await asr(pcm, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5, ...(WHISPER_LANG ? { language: WHISPER_LANG, task: 'transcribe' } : {}) });
+  const chunks = (out.chunks || [])
+    .map((c) => ({ start: c.timestamp?.[0] ?? 0, end: c.timestamp?.[1] ?? c.timestamp?.[0] ?? 0, text: String(c.text || '').trim() }))
+    .filter((c) => c.text && !/^\[.*\]$|^\(.*\)$/.test(c.text)); // drop [BLANK_AUDIO] style tags
+  return { chunks, model: WHISPER };
+}
+
 async function analyse(body) {
-  const { frames, defs, context } = JSON.parse(body);
+  const { frames, defs, context, audio, speech } = JSON.parse(body);
   if (!Array.isArray(frames) || !frames.length || frames.length > MAX_FRAMES) throw Object.assign(new Error('Bad frame count'), { status: 400 });
   if (!Array.isArray(defs) || !defs.length) throw Object.assign(new Error('No behaviours defined'), { status: 400 });
   for (const f of frames) {
@@ -89,7 +115,15 @@ async function analyse(body) {
   if (MOCK) return { observations: mockObservations(frames, defs), mock: true };
 
   const defText = defs.map((d) => `- "${d.name}" [${d.type}]: ${d.definition?.trim() || '(no written definition - use the name)'}`).join('\n');
-  const content = [{ type: 'text', text: `Behaviour definitions:\n${defText}\n\n${context ? `Clinician context: ${String(context).slice(0, 500)}\n\n` : ''}Frames follow, sampled every ${frames.length > 1 ? (frames[1].t - frames[0].t).toFixed(2) : '?'} s.` }];
+  const rows = audio && Array.isArray(audio.rows) ? audio.rows.slice(0, 200) : [];
+  const audioText = rows.length
+    ? `Audio levels measured on this computer (dBFS; closer to 0 is louder). Clip typical level ${Number(audio.typical).toFixed(0)}, maximum ${Number(audio.max).toFixed(0)}. Per interval:\n` +
+      rows.map((a) => `t=${Number(a.t).toFixed(1)}s peak ${Number(a.peak).toFixed(0)} mean ${Number(a.mean).toFixed(0)}`).join('\n')
+    : '';
+  const speechText = Array.isArray(speech) && speech.length
+    ? 'Automatic speech transcript (may be wrong):\n' + speech.slice(0, 200).map((x) => `[${Number(x.start).toFixed(1)}-${Number(x.end).toFixed(1)}s] ${String(x.text).slice(0, 300)}`).join('\n')
+    : (speech ? 'Automatic speech transcript: no speech detected in this section.' : '');
+  const content = [{ type: 'text', text: `Behaviour definitions:\n${defText}\n\n${context ? `Clinician context: ${String(context).slice(0, 500)}\n\n` : ''}${audioText ? audioText + '\n\n' : ''}${speechText ? speechText + '\n\n' : ''}Frames follow, sampled every ${frames.length > 1 ? (frames[1].t - frames[0].t).toFixed(2) : '?'} s.` }];
   for (const f of frames) {
     content.push({ type: 'text', text: `t = ${f.t.toFixed(2)} s` });
     content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: f.data } });
@@ -123,7 +157,13 @@ const server = http.createServer(async (req, res) => {
       return res.end(fs.readFileSync(path.join(here, 'index.html')));
     }
     if (req.method === 'GET' && url.pathname === '/api/status') {
-      return send(res, 200, { ok: true, mock: MOCK, model: MOCK ? 'mock' : MODEL });
+      return send(res, 200, { ok: true, mock: MOCK, model: MOCK ? 'mock' : MODEL, whisper: MOCK ? 'mock' : WHISPER });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/transcribe') {
+      if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host || '')) return send(res, 403, { error: 'Forbidden' });
+      const origin = req.headers.origin;
+      if (origin && origin !== `http://${req.headers.host}`) return send(res, 403, { error: 'Forbidden' });
+      return send(res, 200, await transcribe(await readBody(req, MAX_AUDIO_BYTES, true)));
     }
     if (req.method === 'POST' && url.pathname === '/api/analyse') {
       // Only accept requests addressed to this computer (blocks DNS rebinding), and only from this page.
