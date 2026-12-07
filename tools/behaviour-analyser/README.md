@@ -57,6 +57,14 @@ behaviour (what was counted, how often, when, what usually came before and after
 - It is confidential clinical information: store and share it as you would any client record.
 - To make a PDF, open the file and use the browser's Print > Save as PDF.
 
+## Branding
+
+The department logo (a redesigned vector version) is in `assets/logo.svg` (full lockup) and
+`assets/logo-mark.svg` (head mark only). Both reports carry it as a letterhead with a confidentiality
+footer, and the app header and browser tab use the mark. The files are embedded in `index.html` so reports
+stay self-contained; if you change the logo files, the embedded copies in `index.html` (`LOGO_FULL`,
+`LOGO_MARK`) need updating too.
+
 ## Built-in behaviours
 
 Verbal and physical aggression, self-injury, property destruction, elopement, crying/distress, on-task

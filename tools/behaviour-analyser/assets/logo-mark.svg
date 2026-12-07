@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 150" role="img" aria-label="DNBM mark">
+  <g transform="translate(6,8) scale(1.1)">
+    <path fill="#0f2a5f" d="M34 112 L36 88 C22 76 12 62 12 46 C12 22 34 6 60 6 C84 6 102 22 104 44 L106 54 L116 70 C117 73 115 75 112 75 L104 76 L104 84 C104 88 100 91 96 92 L88 94 L88 112 Z"/>
+    <polygon fill="#f25c66" points="36,30 58,20 82,34 90,52 70,66 46,68 28,52"/>
+    <g stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" fill="none">
+      <path d="M36 30 L46 46 L58 20 M46 46 L28 52 M46 46 L46 68 M46 46 L70 50 L82 34 M70 50 L90 52 M70 50 L70 66 M46 68 L70 66 M28 52 L46 68"/>
+    </g>
+    <g fill="#f25c66" stroke="#ffffff" stroke-width="3">
+      <circle cx="36" cy="30" r="5.2"/><circle cx="58" cy="20" r="5.2"/><circle cx="82" cy="34" r="5.2"/>
+      <circle cx="90" cy="52" r="5.2"/><circle cx="70" cy="66" r="5.2"/><circle cx="46" cy="68" r="5.2"/>
+      <circle cx="28" cy="52" r="5.2"/><circle cx="46" cy="46" r="5.2"/><circle cx="70" cy="50" r="5.2"/>
+    </g>
+  </g>
+</svg>
