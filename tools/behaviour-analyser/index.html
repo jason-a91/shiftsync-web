@@ -184,6 +184,17 @@ progress{width:160px}
       <div class="hint" id="cWhere"></div>
       <div class="row"><span class="hint" id="cMsg"></span></div>
       <div class="scroll" style="max-height:260px"><table id="cClipTbl"></table></div>
+      <div style="margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:#f8fafc">
+        <b>Combined report</b> <span class="hint">tick the clips to include (first column above), then download</span>
+        <div class="row">
+          <label>Audience <select id="crAud"><option value="parent">Parents / carers</option><option value="staff">Staff</option></select></label>
+          <label>Name or ID shown <input type="text" id="crName" size="20" maxlength="60" placeholder="initials or client code"></label>
+          <button class="sm" id="crAll">Tick all</button><button class="sm" id="crNone">Untick all</button>
+        </div>
+        <div class="hint" style="margin-top:6px">Clinician summary (your words)</div><textarea id="crSum" rows="3" style="width:100%"></textarea>
+        <div class="hint" style="margin-top:6px">Suggested next steps (one per line)</div><textarea id="crSteps" rows="3" style="width:100%"></textarea>
+        <div class="row"><button class="pri" id="crHtml">Download combined report (HTML)</button><button class="pri" id="crPdf">Download combined report (PDF)</button><span class="hint" id="crMsg">Video file names are never printed. Clips appear as Clip 1, Clip 2 and so on.</span></div>
+      </div>
       <h3 style="margin:12px 0 4px;font-size:14px">All clips together (accepted entries in each clip's analysis window)</h3>
       <div class="scroll"><table id="cPoolTbl"></table></div>
     </div>
@@ -554,7 +565,8 @@ function qTop(sc){
 }
 const qLabel=(a,i)=>(a.who||'Rating '+(i+1))+(a.date?' ('+a.date+')':'');
 /* ----- evidence across all of a client's clips (observation side of the collective view) ----- */
-function clipData(){return cClips.map(c=>curClip&&c.id===curClip.id?{...c,events,win,dur:dur()||c.dur}:c)}
+let qScope=null; // when set (a Set of clip ids), pooled figures use only those clips
+function clipData(){const all=cClips.map(c=>curClip&&c.id===curClip.id?{...c,events,win,dur:dur()||c.dur}:c);return qScope?all.filter(c=>qScope.has(c.id)):all}
 function clipBStats(c,bid){
   const a=(c.win&&c.win.in)||0,b=(c.win&&c.win.out)||c.dur||0,L=Math.max(b-a,0);
   const es=(c.events||[]).filter(e=>live(e)&&e.bid===bid).map(e=>{const end=e.end==null?b:e.end;return{s:Math.max(e.start,a),f:Math.min(end,b),inside:e.start<=b&&end>=a,ant:e.ant,con:e.con}}).filter(e=>e.inside);
@@ -566,7 +578,7 @@ function pooled(bid){
     const st=clipBStats(c,bid);if(st.L>0){clips++;L+=st.L}
     if(st.count){seen++;count+=st.count;total+=st.total;st.es.forEach(e=>{[['ant',ant],['con',con]].forEach(([k,m])=>{const t=(e[k]||'').trim();if(t){const key=t.toLowerCase(),o=m.get(key)||{t,n:0};o.n++;m.set(key,o)}})})}
   });
-  const top=m=>[...m.values()].sort((x,y)=>y.n-x.n).slice(0,3);
+  const top=m=>[...m.values()].sort((x,y)=>y.n-x.n).slice(0,5);
   return{clips,seen,minutes:L/60,count,total,rate:L>0?count/(L/60):null,ant:top(ant),con:top(con)};
 }
 function qEvidence(bid){
@@ -1006,6 +1018,7 @@ async function eduHtml(msgEl){
 }
 $('repPics').onchange=()=>{$('repPicOpts').hidden=$('repPicWarn').hidden=!$('repPics').checked};
 const eduName=()=>(($('repTitle').value||'').trim().replace(/[^\w-]+/g,'_')||'report')+'-education-'+$('repAud').value;
+const REP_CSS='body{font:15px/1.5 system-ui,Segoe UI,sans-serif;max-width:980px;margin:0 auto;padding:24px 18px;color:#1c2430;background:#fff}h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:0 0 8px}h3{font-size:18px;margin:0 0 6px}h4{font-size:13px;margin:10px 0 4px;color:#475569}.sub{color:#475569;margin:0 0 16px}.card{border:1px solid #dde1e7;border-radius:10px;padding:14px 16px;margin:16px 0;page-break-inside:avoid}img{max-width:100%;border:1px solid #eef1f5;border-radius:6px;display:block;margin:8px 0}.how{background:#f1f5f9;border-radius:8px;padding:8px 10px;font-size:14px;margin:8px 0 0}.glance li{margin:4px 0}.n{color:#64748b;font-size:13px}.tag{font-size:12px;font-weight:400;background:#ede9fe;color:#5b21b6;border-radius:99px;padding:1px 8px;margin-left:6px;vertical-align:middle}.stats{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.stats div{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:6px 12px;min-width:92px}.stats b{display:block;font-size:20px}.stats span{font-size:12px;color:#64748b}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}ul{margin:4px 0;padding-left:20px}table{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0}th,td{border-bottom:1px solid #dde1e7;padding:4px 6px;text-align:left;vertical-align:top}th{color:#64748b;font-size:12px}dt{font-weight:600;margin-top:8px}dd{margin:0 0 0 0;color:#334155}.note{background:#fffbeb;border:1px solid #fde68a}.steps{background:#f0fdf4;border:1px solid #bbf7d0}@media(max-width:640px){.two{grid-template-columns:1fr}}.pics{display:flex;gap:10px;flex-wrap:wrap}.pics figure{margin:0;flex:1 1 200px;max-width:320px}.pics img{margin:0;width:100%}.pics figcaption{font-size:12px;color:#64748b;margin-top:2px}@media print{body{padding:0}.card{break-inside:avoid}}'+LH_CSS;
 function buildEduReport(stills){
   const aud=$('repAud').value,staff=aud==='staff';
   const a=win.in,b=win.out||dur(),L=b-a,iv=Math.max(1,+$('ivl').value||10),S=summary(),seen=S.filter(x=>x.count>0),unseen=S.filter(x=>x.count===0);
@@ -1048,7 +1061,7 @@ function buildEduReport(stills){
   const intro=staff
     ?'This report summarises behaviours coded from a video section, with charts to support team review. Entries were coded by a clinician; any AI-suggested entries are included only after the clinician accepted them.'
     :'This report turns what was seen in a short video into pictures and plain-language notes. It is meant to help you and the team talk about what is happening and what might help. It is not a diagnosis, and a short video cannot show everything.';
-  const css='body{font:15px/1.5 system-ui,Segoe UI,sans-serif;max-width:980px;margin:0 auto;padding:24px 18px;color:#1c2430;background:#fff}h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:0 0 8px}h3{font-size:18px;margin:0 0 6px}h4{font-size:13px;margin:10px 0 4px;color:#475569}.sub{color:#475569;margin:0 0 16px}.card{border:1px solid #dde1e7;border-radius:10px;padding:14px 16px;margin:16px 0;page-break-inside:avoid}img{max-width:100%;border:1px solid #eef1f5;border-radius:6px;display:block;margin:8px 0}.how{background:#f1f5f9;border-radius:8px;padding:8px 10px;font-size:14px;margin:8px 0 0}.glance li{margin:4px 0}.n{color:#64748b;font-size:13px}.tag{font-size:12px;font-weight:400;background:#ede9fe;color:#5b21b6;border-radius:99px;padding:1px 8px;margin-left:6px;vertical-align:middle}.stats{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.stats div{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:6px 12px;min-width:92px}.stats b{display:block;font-size:20px}.stats span{font-size:12px;color:#64748b}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}ul{margin:4px 0;padding-left:20px}table{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0}th,td{border-bottom:1px solid #dde1e7;padding:4px 6px;text-align:left;vertical-align:top}th{color:#64748b;font-size:12px}dt{font-weight:600;margin-top:8px}dd{margin:0 0 0 0;color:#334155}.note{background:#fffbeb;border:1px solid #fde68a}.steps{background:#f0fdf4;border:1px solid #bbf7d0}@media(max-width:640px){.two{grid-template-columns:1fr}}.pics{display:flex;gap:10px;flex-wrap:wrap}.pics figure{margin:0;flex:1 1 200px;max-width:320px}.pics img{margin:0;width:100%}.pics figcaption{font-size:12px;color:#64748b;margin-top:2px}@media print{body{padding:0}.card{break-inside:avoid}}'+LH_CSS;
+  const css=REP_CSS;
   return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Behaviour report'+(who?' - '+esc(who):'')+'</title><style>'+css+'</style></head><body>'
     +letterhead()
     +'<h1>Behaviour report'+(who?': '+esc(who):'')+'</h1>'
@@ -1079,7 +1092,7 @@ $('bReportPdf').onclick=()=>pdfOf(buildReport(),base()+'-report.pdf',$('eduMsg')
 
 /* ---------- client profiles (stored by the local server, outside the repository) ---------- */
 const sapi=async(u,o)=>{const r=await fetch('/api/store'+u,o);if(!r.ok){let m='';try{m=(await r.json()).error}catch{}throw new Error(m||('HTTP '+r.status))}return r};
-let storeOK=false,storeDir='',csTimer=null;
+let storeOK=false,storeDir='',csTimer=null,crSel=new Set();
 const VT={mp4:'video/mp4',m4v:'video/x-m4v',webm:'video/webm',mov:'video/quicktime',mkv:'video/x-matroska',ogv:'video/ogg'};
 const videoType=f=>VT[(f.name.split('.').pop()||'').toLowerCase()]||f.type||'video/mp4';
 const cMsg=t=>{const e=$('cMsg');if(e)e.textContent=t};
@@ -1100,7 +1113,7 @@ function clientOpen(f,keep){
     if(keep)cMsg('This video is already stored for this client, so its saved coding was kept and the open coding was not added.');
   }else{
     curClip={id:crypto.randomUUID(),fileName:f.name,size:f.size,type:videoType(f),dur:0,added:new Date().toISOString(),events:keep?events:[],win:keep?win:{in:0,out:0},hasVideo:false};
-    cClips.push(curClip);
+    cClips.push(curClip);crSel.add(curClip.id);
     if($('cKeep').checked)uploadVideo(curClip,f);
   }
   nid=events.reduce((m,e)=>Math.max(m,+e.id||0),0)+1;fixEvents();
@@ -1142,7 +1155,7 @@ async function setClient(id){
   if(!open||!confirm('Add the video that is open ("'+open.file.name+'") and its coding to "'+j.client.label+'"? Choose Cancel to close it instead.'))closeVideo();
   client=j.client;cClips=j.clips;curClip=null;
   if(client.defs&&client.defs.length)defs=client.defs;else{mkDefs(EXAMPLE);client.defs=defs}
-  fixDefs();qabf=qNorm(client.qabf);qCur={};qBuilt=null;LS.set('ba:client',id);
+  fixDefs();qabf=qNorm(client.qabf);qCur={};qBuilt=null;LS.set('ba:client',id);crSel=new Set(cClips.map(c=>c.id));loadCr();
   if(open&&curFile){
     const idmap={};
     open.defs.forEach(ld=>{let t=defs.find(d=>d.name.toLowerCase()===ld.name.toLowerCase());if(!t){t={...ld,id:'b'+Date.now()+Math.random().toString(36).slice(2,6),color:COLORS[defs.length%COLORS.length]};defs.push(t)}idmap[ld.id]=t.id});
@@ -1154,19 +1167,20 @@ async function setClient(id){
 }
 function renderClient(){
   const on=!!client;$('cNone').hidden=on;$('cBody').hidden=!on;if(!on)return;
-  $('cName').textContent=client.label;
+  $('cName').textContent=client.label;if(!$('crName').value)$('crName').value=client.label;
   $('cWhere').textContent='Stored unencrypted on this computer in '+storeDir+'. Use initials or a client code where you can, and protect the computer (sign-in, BitLocker). The name also pre-fills the report\'s Name/ID box.';
-  const t=$('cClipTbl');t.innerHTML='<tr><th>Video file</th><th>Added</th><th>Window</th><th>Entries</th><th>Video copy</th><th></th></tr>';
+  const t=$('cClipTbl');t.innerHTML='<tr><th title="Include in combined report">Use</th><th>Video file</th><th>Added</th><th>Window</th><th>Entries</th><th>Video copy</th><th></th></tr>';
   clipData().forEach(c=>{
     const r=t.insertRow(),cur=curClip&&c.id===curClip.id,a=(c.win&&c.win.in)||0,b=(c.win&&c.win.out)||c.dur||0;
-    r.innerHTML='<td>'+esc(c.fileName)+(cur?' <span class="tag ok">open</span>':'')+'</td><td>'+esc((c.added||'').slice(0,10))+'</td><td>'+fmt(a)+' – '+fmt(b)+'</td><td>'+(c.events||[]).filter(live).length+'</td><td>'+(c.hasVideo?'stored':'not stored')+'</td><td style="white-space:nowrap"><button class="sm op"'+(c.hasVideo&&!cur?'':' disabled')+(c.hasVideo?'':' title="Drop the original file to keep coding this clip"')+'>Open</button> <button class="sm rm">Remove…</button></td>';
+    r.innerHTML='<td><input type="checkbox" class="use"'+(crSel.has(c.id)?' checked':'')+'></td><td>'+esc(c.fileName)+(cur?' <span class="tag ok">open</span>':'')+'</td><td>'+esc((c.added||'').slice(0,10))+'</td><td>'+fmt(a)+' – '+fmt(b)+'</td><td>'+(c.events||[]).filter(live).length+'</td><td>'+(c.hasVideo?'stored':'not stored')+'</td><td style="white-space:nowrap"><button class="sm op"'+(c.hasVideo&&!cur?'':' disabled')+(c.hasVideo?'':' title="Drop the original file to keep coding this clip"')+'>Open</button> <button class="sm rm">Remove…</button></td>';
+    r.querySelector('.use').onchange=e=>{e.target.checked?crSel.add(c.id):crSel.delete(c.id)};
     r.querySelector('.op').onclick=()=>openStored(c);
     r.querySelector('.rm').onclick=async()=>{
       if(!confirm('Permanently delete this clip\'s coding'+(c.hasVideo?' and its stored video':'')+' from "'+client.label+'"? This cannot be undone.'))return;
-      try{await sapi('/clients/'+client.id+'/clips/'+c.id,{method:'DELETE'});cClips=cClips.filter(x=>x.id!==c.id);if(curClip&&curClip.id===c.id){curClip=null;closeVideo()}cMsg('Clip removed.');renderAll();renderClient();refreshClients()}catch(e){cMsg('Could not remove it ('+e.message+').')}
+      try{await sapi('/clients/'+client.id+'/clips/'+c.id,{method:'DELETE'});cClips=cClips.filter(x=>x.id!==c.id);crSel.delete(c.id);if(curClip&&curClip.id===c.id){curClip=null;closeVideo()}cMsg('Clip removed.');renderAll();renderClient();refreshClients()}catch(e){cMsg('Could not remove it ('+e.message+').')}
     };
   });
-  if(!cClips.length){const r=t.insertRow();r.innerHTML='<td colspan="6" class="hint">No clips yet. Choose or drop a video to start.</td>'}
+  if(!cClips.length){const r=t.insertRow();r.innerHTML='<td colspan="7" class="hint">No clips yet. Choose or drop a video to start.</td>'}
   const p=$('cPoolTbl');p.innerHTML='<tr><th>Behaviour</th><th>Seen in clips</th><th>Total count</th><th>Minutes watched</th><th>Per min</th><th>Total s (duration types)</th></tr>';
   let any=false;defs.forEach(d=>{const P=pooled(d.id);if(!P.count)return;any=true;const r=p.insertRow();
     r.innerHTML='<td><span class="dot" style="background:'+d.color+'"></span>'+esc(d.name)+'</td><td>'+P.seen+' of '+P.clips+'</td><td>'+P.count+'</td><td>'+P.minutes.toFixed(1)+'</td><td>'+(P.rate==null?'–':P.rate.toFixed(1))+'</td><td>'+(d.type==='duration'?P.total.toFixed(0):'–')+'</td>'});
@@ -1192,6 +1206,134 @@ async function storeProbe(){
     const last=LS.get('ba:client');if(last&&[...$('cSel').options].some(o=>o.value===last)){$('cSel').value=last;await setClient(last)}}
   catch{storeOK=false;$('cPick').hidden=true;$('cNew').hidden=true;$('cNone').textContent='Client profiles need the local server (npm start). Without it, each video is kept on its own in this browser.'}
 }
+
+/* ---------- combined client report (several clips together) ---------- */
+const crKey=()=>'ba:cr:'+(client?client.id:'');
+function loadCr(){let o={};try{o=JSON.parse(LS.get(crKey())||'{}')}catch{}$('crName').value=o.n||(client?client.label:'');$('crSum').value=o.s||'';$('crSteps').value=o.t||'';if(o.a)$('crAud').value=o.a}
+function saveCr(){if(client)LS.set(crKey(),JSON.stringify({n:$('crName').value,s:$('crSum').value,t:$('crSteps').value,a:$('crAud').value}))}
+['crName','crSum','crSteps','crAud'].forEach(i=>$(i).addEventListener('change',saveCr));
+$('crAll').onclick=()=>{crSel=new Set(cClips.map(c=>c.id));renderClient()};
+$('crNone').onclick=()=>{crSel=new Set();renderClient()};
+const svgWrap=(w,h,body)=>'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w+' '+h+'" width="100%" style="max-width:'+w+'px;display:block" font-family="Segoe UI,Arial,sans-serif" role="img">'+body+'</svg>';
+function svgBars(rows){
+  const W=700,rh=30,lw=210,H=rows.length*rh+10,M=Math.max(...rows.map(r=>r.value),1e-9);let o='';
+  rows.forEach((r,i)=>{const y=5+i*rh,bw=(W-lw-130)*r.value/M;
+    o+='<text x="'+(lw-8)+'" y="'+(y+19)+'" font-size="13" text-anchor="end" fill="#1c2430">'+esc(r.label)+'</text><rect x="'+lw+'" y="'+(y+4)+'" width="'+Math.max(bw,1.5)+'" height="20" rx="3" fill="'+r.color+'"/><text x="'+(lw+bw+6)+'" y="'+(y+19)+'" font-size="12" fill="#334155">'+esc(r.text)+'</text>'});
+  return svgWrap(W,H,o);
+}
+function svgHeat(rows,n){
+  const cw=Math.max(34,Math.min(80,Math.floor(460/n))),lw=210,W=lw+cw*n+10,rh=28,H=rh*rows.length+34;let o='';
+  for(let c=0;c<n;c++)o+='<text x="'+(lw+c*cw+cw/2)+'" y="16" font-size="11" text-anchor="middle" fill="#64748b">Clip '+(c+1)+'</text>';
+  rows.forEach((r,i)=>{const y=26+i*rh,mx=Math.max(...r.vals,1e-9);
+    o+='<text x="'+(lw-8)+'" y="'+(y+18)+'" font-size="13" text-anchor="end" fill="#1c2430">'+esc(r.label)+'</text>';
+    r.vals.forEach((v,c)=>{const a=v>0?.15+.85*v/mx:.06;o+='<rect x="'+(lw+c*cw+1)+'" y="'+y+'" width="'+(cw-2)+'" height="'+(rh-3)+'" rx="3" fill="'+(v>0?r.color:'#94a3b8')+'" fill-opacity="'+a.toFixed(2)+'"/><text x="'+(lw+c*cw+cw/2)+'" y="'+(y+17)+'" font-size="12" text-anchor="middle" fill="'+(a>.6&&v>0?'#fff':'#1c2430')+'">'+(v>=10?v.toFixed(0):v.toFixed(1))+'</text>'});
+  });
+  return svgWrap(W,H,o);
+}
+function svgTrend(series,n){
+  const W=700,H=290,l=46,r=190,t=22,b=36,mx=Math.max(...series.flatMap(x=>x.vals),1e-9)*1.1;
+  const X=i=>l+(n===1?0:i*(W-l-r)/(n-1)),Y=v=>H-b-v/mx*(H-t-b);let o='';
+  for(let g=0;g<=4;g++){const v=mx*g/4;o+='<line x1="'+l+'" x2="'+(W-r)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="#e2e8f0"/><text x="'+(l-6)+'" y="'+(Y(v)+4)+'" font-size="11" text-anchor="end" fill="#64748b">'+(v>=10?v.toFixed(0):v.toFixed(1))+'</text>'}
+  for(let i=0;i<n;i++)o+='<text x="'+X(i)+'" y="'+(H-b+16)+'" font-size="11" text-anchor="middle" fill="#64748b">Clip '+(i+1)+'</text>';
+  o+='<text x="'+l+'" y="'+(t-3)+'" font-size="11" fill="#64748b">times per minute</text>';
+  series.forEach((x,k)=>{
+    o+='<polyline fill="none" stroke="'+x.color+'" stroke-width="2.5" points="'+x.vals.map((v,i)=>X(i)+','+Y(v)).join(' ')+'"/>'+x.vals.map((v,i)=>'<circle cx="'+X(i)+'" cy="'+Y(v)+'" r="4" fill="'+x.color+'"/>').join('')
+      +'<rect x="'+(W-r+16)+'" y="'+(t+k*22)+'" width="12" height="12" rx="2" fill="'+x.color+'"/><text x="'+(W-r+34)+'" y="'+(t+11+k*22)+'" font-size="12" fill="#1c2430">'+esc(x.label)+'</text>';
+  });
+  return svgWrap(W,H,o);
+}
+function svgMini(vals,color){
+  const W=300,H=70,n=vals.length,bw=Math.min(36,(W-20)/n-6),mx=Math.max(...vals,1);let o='';
+  vals.forEach((v,i)=>{const x=10+i*(bw+6),h=v/mx*40;o+='<rect x="'+x+'" y="'+(48-h)+'" width="'+bw+'" height="'+Math.max(h,v?2:0)+'" rx="2" fill="'+color+'"/><text x="'+(x+bw/2)+'" y="'+(43-h)+'" font-size="11" text-anchor="middle" fill="#1c2430">'+v+'</text><text x="'+(x+bw/2)+'" y="63" font-size="10" text-anchor="middle" fill="#64748b">'+(i+1)+'</text>'});
+  return svgWrap(W,H,o);
+}
+function buildClientReport(o){
+  const staff=o.aud==='staff',who=(o.who||'').trim(),f1=(v,n=1)=>v==null?'–':v.toFixed(n);
+  qScope=new Set(o.ids);
+  try{
+    const CL=clipData(),N=CL.length,Lc=CL.map(c=>clipBStats(c,'_').L),mins=Lc.reduce((a,b)=>a+b,0)/60;
+    const stats=defs.map(d=>{
+      const per=CL.map(c=>clipBStats(c,d.id)),count=per.reduce((a,p)=>a+p.count,0),total=per.reduce((a,p)=>a+p.total,0),L=per.reduce((a,p)=>a+p.L,0);
+      const rates=per.map(p=>p.L>0?p.count/(p.L/60):0),P=pooled(d.id);
+      return{d,per,count,total,L,rate:L>0?count/(L/60):null,pct:d.type==='duration'&&L>0?total/L*100:null,mean:d.type==='duration'&&count?total/count:null,seen:per.filter(p=>p.count).length,rates,P};
+    });
+    const seen=stats.filter(x=>x.count>0).sort((a,b)=>b.count-a.count),unseen=stats.filter(x=>!x.count),totalN=seen.reduce((a,x)=>a+x.count,0);
+    const glance=[];
+    glance.push('<b>'+N+'</b> clip'+(N===1?'':'s')+' combined, <b>'+f1(mins)+'</b> minutes watched in total. <b>'+totalN+'</b> instance'+(totalN===1?'':'s')+' of <b>'+seen.length+'</b> behaviour'+(seen.length===1?'':'s')+' recorded.');
+    if(seen.length){
+      glance.push('Recorded most often: <b>'+esc(seen[0].d.name)+'</b> ('+seen[0].count+' times, '+f1(seen[0].rate)+' per minute, seen in '+seen[0].seen+' of '+N+' clips).');
+      const hr=[...seen].sort((a,b)=>b.rate-a.rate)[0];if(hr!==seen[0])glance.push('Highest rate per minute: <b>'+esc(hr.d.name)+'</b> ('+f1(hr.rate)+').');
+      const dl=seen.filter(x=>x.d.type==='duration').sort((a,b)=>b.total-a.total)[0];if(dl)glance.push('Longest in total: <b>'+esc(dl.d.name)+'</b>, about '+f1(dl.total,0)+' seconds ('+f1(dl.pct,0)+'% of the time watched).');
+      if(N>1)glance.push('Behaviours seen in every clip: '+(seen.filter(x=>x.seen===N).map(x=>'<b>'+esc(x.d.name)+'</b>').join(', ')||'none')+'.');
+    }
+    glance.push('<span class="n">Combined figures come from short clips, so treat them as a snapshot, not a full picture of every day.</span>');
+    const intro=staff?'This report combines the coded video clips selected for this client: total frequency and duration of each behaviour, how consistent each was from clip to clip, and the accumulated QABF ratings. Only clinician-coded entries and accepted AI suggestions are included.'
+      :'This report brings together several short videos into one picture of what has been seen across them, and what the people who know the person best said about why behaviours might happen. It is meant to help you and the team talk about what might help. It is not a diagnosis.';
+    const how={
+      counts:'Each bar is the total number of times a behaviour was recorded across all the clips. The figure in brackets is how many times per minute of video watched.',
+      time:'For behaviours that last a while, this shows how much of all the video watched they took up.',
+      heat:'Each row is a behaviour and each column is a clip. The number is how many times per minute it was recorded in that clip, and a darker square means more. This shows whether a behaviour appears in most clips or only in some.',
+      trend:'Each line follows how often a behaviour was recorded per minute from one clip to the next, in the order the clips were added. Clips may be from different days or places, so ups and downs show variation, not necessarily change over time.'
+    };
+    const card=(t,svg,h)=>'<section class="card"><h2>'+esc(t)+'</h2>'+svg+'<p class="how"><b>How to read this:</b> '+esc(h)+'</p></section>';
+    let charts='';
+    if(seen.length){
+      charts+=card('How often each behaviour was recorded (all clips)',svgBars(seen.map(x=>({label:x.d.name,value:x.count,color:x.d.color,text:x.count+' ('+f1(x.rate)+'/min)'}))),how.counts);
+      const dur=seen.filter(x=>x.d.type==='duration');
+      if(dur.length)charts+=card('Share of time watched (behaviours that last a while)',svgBars(dur.map(x=>({label:x.d.name,value:x.pct||0,color:x.d.color,text:f1(x.pct,0)+'% ('+f1(x.total,0)+' s)'}))),how.time);
+      if(N>1){
+        charts+=card('Clip by clip: rate per minute',svgHeat(seen.slice(0,14).map(x=>({label:x.d.name,color:x.d.color,vals:x.rates})),N),how.heat);
+        charts+=card('Trend across clips',svgTrend(seen.slice(0,8).map(x=>({label:x.d.name,color:x.d.color,vals:x.rates})),N),how.trend);
+      }
+    }
+    const clipRows=CL.map((c,i)=>'<tr><td>Clip '+(i+1)+'</td><td>'+esc((c.added||'').slice(0,10))+'</td><td>'+f1(Lc[i]/60)+' min</td><td>'+(c.events||[]).filter(live).length+'</td></tr>').join('');
+    const cards=seen.map(x=>{
+      const d=x.d,li=l=>l.length?'<ul>'+l.map(t=>'<li>'+esc(t.t)+' <span class="n">('+t.n+')</span></li>').join('')+'</ul>':'<p class="n">None written down.</p>';
+      return '<section class="card beh" style="border-left:8px solid '+d.color+'"><h3>'+esc(d.name)+' <span class="tag">'+(d.type==='duration'?'lasts a while':'single instance')+'</span></h3>'
+        +(d.definition?'<p><b>What was counted:</b> '+esc(d.definition)+'</p>':'')
+        +'<div class="stats"><div><b>'+x.count+'</b><span>times in total</span></div><div><b>'+f1(x.rate)+'</b><span>per minute</span></div><div><b>'+x.seen+' of '+N+'</b><span>clips it appeared in</span></div>'
+        +(N>1?'<div><b>'+f1(Math.min(...x.rates))+' – '+f1(Math.max(...x.rates))+'</b><span>range per minute by clip</span></div>':'')
+        +(d.type==='duration'?'<div><b>'+f1(x.total,0)+' s</b><span>in total ('+f1(x.pct,0)+'%)</span></div><div><b>'+f1(x.mean)+' s</b><span>average length</span></div>':'')+'</div>'
+        +(N>1?'<h4>Times recorded in each clip</h4>'+svgMini(x.per.map(p=>p.count),d.color):'')
+        +'<div class="two"><div><h4>What was happening just before (all clips)</h4>'+li(x.P.ant)+'</div><div><h4>What happened just after (all clips)</h4>'+li(x.P.con)+'</div></div></section>';
+    }).join('');
+    const qd=defs.filter(d=>qHas(d.id));
+    const qsec=qd.length?'<h2 style="margin-top:28px">Why might it happen? Accumulated QABF ratings</h2><p class="n">QABF ratings belong to the client, so every rating completed for a behaviour is combined here. The observation figures in each section use only the clips selected for this report.</p>'+qd.map(d=>qBlock(d.id,staff,false)).join(''):'';
+    const sumRows=stats.map(x=>'<tr><td>'+esc(x.d.name)+'</td><td>'+x.seen+' of '+N+'</td><td>'+x.count+'</td><td>'+f1(x.L/60)+'</td><td>'+f1(x.rate)+'</td><td>'+(N>1&&x.count?f1(x.rates.reduce((a,b)=>a+b,0)/N)+' ('+f1(Math.min(...x.rates))+'–'+f1(Math.max(...x.rates))+')':'–')+'</td><td>'+(x.d.type==='duration'?f1(x.total,0):'–')+'</td><td>'+(x.d.type==='duration'?f1(x.pct,0):'–')+'</td><td>'+f1(x.mean)+'</td></tr>').join('');
+    const para=t=>t.trim()?t.trim().split(/\n+/).map(x=>'<p>'+esc(x)+'</p>').join(''):'';
+    const hasQ=qd.length>0;
+    return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Combined behaviour report'+(who?' - '+esc(who):'')+'</title><style>'+REP_CSS+'</style></head><body>'
+      +letterhead()+'<h1>Combined behaviour report'+(who?': '+esc(who):'')+'</h1>'
+      +'<p class="sub">'+(staff?'For staff':'For parents and carers')+' · '+N+' clip'+(N===1?'':'s')+' · '+f1(mins)+' minutes watched · Prepared '+esc(new Date().toLocaleDateString())+'</p>'
+      +'<section class="card"><p>'+esc(intro)+'</p></section>'
+      +'<section class="card"><h2>At a glance</h2><ul class="glance">'+glance.map(g=>'<li>'+g+'</li>').join('')+'</ul></section>'
+      +(o.sum.trim()?'<section class="card"><h2>Clinician summary</h2>'+para(o.sum)+'</section>':'')
+      +'<section class="card"><h2>Clips included</h2><table><tr><th>Clip</th><th>Added</th><th>Time watched</th><th>Entries</th></tr>'+clipRows+'</table></section>'
+      +charts
+      +'<h2 style="margin-top:28px">Each behaviour across all clips</h2>'+(cards||'<p class="n">No behaviours were recorded in these clips.</p>')
+      +(unseen.length?'<p class="n">Not seen in these clips: '+unseen.map(x=>esc(x.d.name)).join(', ')+'.</p>':'')
+      +qsec
+      +(o.steps.trim()?'<section class="card steps"><h2>Suggested next steps</h2>'+para(o.steps)+'</section>':'')
+      +(staff?'<section class="card"><h2>Combined figures</h2><table><tr><th>Behaviour</th><th>Clips seen in</th><th>Total count</th><th>Minutes watched</th><th>Per min (pooled)</th><th>Mean per min by clip (range)</th><th>Total s</th><th>% of time</th><th>Mean s</th></tr>'+sumRows+'</table></section>':'')
+      +'<section class="card"><h2>Words used in this report</h2><dl>'+GLOSS.map(([t,d])=>'<dt>'+esc(t)+'</dt><dd>'+esc(d)+'</dd>').join('')+'<dt>Pooled rate</dt><dd>The total number of times a behaviour was recorded in all selected clips, divided by the total minutes watched.</dd>'+(hasQ?'<dt>QABF</dt><dd>Questions About Behavioral Function: a questionnaire answered by people who know the person well. It groups behaviours by what they seem to get or avoid (attention, escape, non-social, physical, tangible).</dd>':'')+'</dl></section>'
+      +'<section class="card note"><h2>Please keep in mind</h2><ul><li>This comes from a few short videos. Behaviour can look different on other days, in other places and with other people.</li>'
+      +'<li>The charts show what was recorded, not why it happened. The questionnaire ratings are the views of the people who answered, and the team looks at the bigger picture before deciding what to do.</li>'
+      +'<li>Clips are combined in the order they were added, which may not be the order they were filmed.</li>'
+      +'<li>This report does not contain the videos, their file names or any pictures from them.</li>'
+      +'<li>This report is confidential and is meant only for the people supporting this person.</li></ul></section>'
+      +lhFooter()+'</body></html>';
+  }finally{qScope=null}
+}
+function crHtml(){
+  const m=$('crMsg');saveCr();
+  const ids=cClips.filter(c=>crSel.has(c.id)).map(c=>c.id);
+  if(!ids.length){m.textContent='Tick at least one clip first.';return null}
+  syncCur();
+  return buildClientReport({ids,aud:$('crAud').value,who:$('crName').value,sum:$('crSum').value,steps:$('crSteps').value});
+}
+const crName=()=>(($('crName').value||'').trim().replace(/[^\w-]+/g,'_')||'client')+'-combined-'+$('crAud').value;
+$('crHtml').onclick=()=>{const h=crHtml();if(h){dl(crName()+'.html',new Blob([h],{type:'text/html'}));$('crMsg').textContent='Report downloaded.'}};
+$('crPdf').onclick=async()=>{const h=crHtml();if(h)await pdfOf(h,crName()+'.pdf',$('crMsg'))};
 
 /* ---------- AI-drafted clinician summary and next steps (human edits before use) ---------- */
 function draftFacts(){

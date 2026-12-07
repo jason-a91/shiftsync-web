@@ -103,6 +103,14 @@ profile on this computer, not in the browser, so it survives restarts, other por
   choosing a client offers to add that video and its coding (and QABF) to the client.
 - Delete a clip or client from the profile card. Deleting is permanent and removes stored videos too.
 
+- **Combined report:** in the Client profile card, tick the clips to include, choose the audience, and download
+  the HTML or PDF. It pools the clips: total frequency and rate per behaviour, time share, a clip-by-clip heat
+  map and trend lines, consistency across clips (how many clips each behaviour appeared in), the most common
+  antecedents and consequences, and the accumulated QABF ratings for each behaviour with the observations from
+  the selected clips beside them. The staff version adds the full figures table and QABF question table. Clips are
+  labelled Clip 1, Clip 2… (in the order added, which may not be the order filmed); file names are never printed.
+  Your own summary and next steps are saved per client. QABF ratings are client-wide, not per clip.
+
 **Where the files are:** `%LOCALAPPDATA%\BehaviourAnalyser` on Windows (`~/.behaviour-analyser` elsewhere), outside
 this repository, or the folder in `BA_DATA`. The server prints it at start-up. Files are **not encrypted**: protect
 the computer (sign-in, BitLocker) as you would any client record, and back the folder up if you need to. Stored
