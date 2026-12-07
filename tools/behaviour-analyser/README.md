@@ -43,6 +43,20 @@ request and is the biggest factor in suggestion quality.
   **Download report** saves one HTML file with the summary table, all charts and the log. Reports contain no
   video or frames, and pending AI suggestions are never included.
 
+## Education report (parents / carers or staff)
+
+In the Charts card, choose an audience, optionally type a name or ID and your own clinician summary and
+next steps, then **Download education report**. It is a single printable HTML file with: an at-a-glance
+summary, the timeline and every chart (each with a plain-language "how to read this"), a section for each
+behaviour (what was counted, how often, when, what usually came before and after), a glossary and a
+"please keep in mind" note. The staff version adds the summary table and full log.
+
+- The video's file name is never printed, in the text or the chart images. Only the name or ID you type.
+- Only your own codes and accepted AI suggestions are included. It contains no video or frames.
+- The at-a-glance sentences are descriptive counts only. Interpretation and next steps are your words.
+- It is confidential clinical information: store and share it as you would any client record.
+- To make a PDF, open the file and use the browser's Print > Save as PDF.
+
 ## Built-in behaviours
 
 Verbal and physical aggression, self-injury, property destruction, elopement, crying/distress, on-task

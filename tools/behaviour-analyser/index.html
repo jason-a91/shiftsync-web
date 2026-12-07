@@ -137,9 +137,22 @@ progress{width:160px}
   </div>
   <div class="card">
     <h2>Charts <span class="hint">(accepted entries in the analysis window)</span></h2>
-    <div class="row" style="margin-top:0"><button class="pri" id="bReport">Download report (HTML, all charts and tables)</button>
+    <div class="row" style="margin-top:0"><button id="bReport">Download data report (HTML)</button>
       <span class="hint">Each chart also has its own PNG button. Reports contain no video or frames.</span></div>
-    <div id="chartBox" style="margin-top:10px"></div>
+    <div style="margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#f8fafc">
+      <b>Education report</b> <span class="hint">for parents / carers or staff: plain-language, with every chart and a section for each behaviour</span>
+      <div class="row">
+        <label>Audience <select id="repAud"><option value="parent">Parents / carers</option><option value="staff">Staff</option></select></label>
+        <label>Name or ID shown <input type="text" id="repTitle" placeholder="initials or client code" size="22" maxlength="60"></label>
+      </div>
+      <div class="hint" style="margin-top:6px">Clinician summary (your words, shown near the top)</div>
+      <textarea id="repSum" rows="3" style="width:100%"></textarea>
+      <div class="hint" style="margin-top:6px">Suggested next steps (your words)</div>
+      <textarea id="repSteps" rows="3" style="width:100%"></textarea>
+      <div class="row"><button class="pri" id="bEdu">Download education report</button>
+        <span class="hint">The video file name is never printed. Only the name or ID you type above.</span></div>
+    </div>
+    <div id="chartBox" style="margin-top:14px"></div>
   </div>
 </section>
 <section>
@@ -213,7 +226,7 @@ function loadSaved(){
 /* ---------- video ---------- */
 function openVideo(f){
   if(!f)return;
-  curFile=f;fileName=f.name;fileKey=f.name+'|'+f.size;
+  curFile=f;fileName=f.name;fileKey=f.name+'|'+f.size;setTimeout(()=>{try{loadRep()}catch{}},0);
   vid.src=URL.createObjectURL(f);
   events=[];win={in:0,out:0};loadSaved();
   $('drop').hidden=true;$('player').hidden=false;
@@ -537,7 +550,8 @@ $('aiTrans').onchange=()=>{LS.set('ba:trans',$('aiTrans').checked?'1':'0');if($(
 
 /* ---------- charts + downloads ---------- */
 const LBL=150,trunc=(t,n)=>t.length>n?t.slice(0,n-1)+'…':t;
-const winLabel=()=>(fileName||'video')+' · '+fmt(win.in)+' to '+fmt(win.out||dur());
+let labelOverride=null;
+const winLabel=()=>(labelOverride!==null?labelOverride:(fileName||'video'))+' · '+fmt(win.in)+' to '+fmt(win.out||dur());
 function fitCanvas(c,ex,wEx,h){
   const w=ex?wEx:(c.clientWidth||600),dpr=ex?2:(devicePixelRatio||1);
   c.width=w*dpr;c.height=h*dpr;if(!ex)c.style.height=h+'px';
@@ -646,6 +660,112 @@ function buildReport(){
 }
 $('bReport').onclick=()=>dl(base()+'-report.html',new Blob([buildReport()],{type:'text/html'}));
 buildChartBox();
+
+/* ---------- education report (parents / carers or staff) ---------- */
+const repKey=()=>'ba:rep:'+fileKey;
+function loadRep(){let o={};try{o=JSON.parse(LS.get(repKey())||'{}')}catch{}$('repTitle').value=o.t||'';$('repSum').value=o.s||'';$('repSteps').value=o.n||'';if(o.a)$('repAud').value=o.a}
+function saveRep(){if(fileKey)LS.set(repKey(),JSON.stringify({t:$('repTitle').value,s:$('repSum').value,n:$('repSteps').value,a:$('repAud').value}))}
+['repTitle','repSum','repSteps','repAud'].forEach(i=>$(i).addEventListener('change',saveRep));
+
+function behaviourStrip(d,ex){
+  const a=win.in,b=win.out||dur(),L=Math.max(b-a,.001),c=document.createElement('canvas'),{g,w,h}=fitCanvas(c,true,1000,46);
+  const X=t=>10+(t-a)/L*(w-20);
+  g.fillStyle='#eef1f5';g.fillRect(10,6,w-20,22);
+  clipped().filter(e=>e.bid===d.id).forEach(e=>{
+    g.fillStyle=d.color;
+    if(d.type==='duration')g.fillRect(X(e.s),6,Math.max(3,X(e.f)-X(e.s)),22);
+    else{g.beginPath();g.arc(X(e.s),17,7,0,7);g.fill()}
+  });
+  g.fillStyle='#6b7685';g.font='10px system-ui,sans-serif';g.textAlign='left';g.fillText(fmt(a),10,42);g.textAlign='right';g.fillText(fmt(b),w-10,42);
+  return c;
+}
+function topTexts(bid,k){
+  const m=new Map();clipped().filter(e=>e.bid===bid).forEach(e=>{const t=(e[k]||'').trim();if(!t)return;const key=t.toLowerCase(),o=m.get(key)||{t,n:0};o.n++;m.set(key,o)});
+  return [...m.values()].sort((x,y)=>y.n-x.n).slice(0,3);
+}
+const HOWTO={
+  timeline:'Time runs left to right. Each row is one behaviour: a dot is a single instance, a bar is something that lasted a while. The top grey rows show how much movement and how loud the room was. These come from the video and sound, so they are only a guide. The shaded area is the part of the video that was looked at.',
+  counts:'Each bar is how many times a behaviour was recorded. The figure in brackets is the number of times per minute. Short videos can make this figure look larger or smaller than a typical day, so treat it as a snapshot.',
+  time:'For behaviours that last a while (like crying or pacing), this shows how much of the video they took up. A full bar would mean the whole time.',
+  'by-interval':'The video is cut into equal slices of time. A coloured square means the behaviour happened in that slice, and a darker colour means more instances. This makes it easy to see when things were busier or calmer, and whether it lines up with the movement and sound rows.',
+  abc:'Staff note what happened just before (antecedent) and just after (consequence) a behaviour. The bars show what was recorded most often, coloured by the behaviour they went with. This helps the team talk about patterns. It does not on its own explain why a behaviour happens.'
+};
+const GLOSS=[
+  ['Instance','One time a behaviour was recorded.'],
+  ['Rate per minute','How many instances there were, divided by the minutes in the part of the video that was looked at.'],
+  ['% of time','For behaviours that last a while: how much of the video they were happening for.'],
+  ['First seen','How far into the video the behaviour first appeared.'],
+  ['Interval','A slice of time (for example 10 seconds) used to show when things happened.'],
+  ['Antecedent','What was happening just before a behaviour.'],
+  ['Consequence','What happened just after a behaviour.'],
+  ['Movement (motion energy)','How much the picture changed from moment to moment. People walking past or the camera moving also count.'],
+  ['Loudness','How loud the sound was. Loud does not mean angry or upset.']
+];
+function buildEduReport(){
+  const aud=$('repAud').value,staff=aud==='staff';
+  const a=win.in,b=win.out||dur(),L=b-a,iv=Math.max(1,+$('ivl').value||10),S=summary(),seen=S.filter(x=>x.count>0),unseen=S.filter(x=>x.count===0);
+  const ev=clipped(),total=ev.length,nI=Math.max(1,Math.ceil(Math.max(L,.001)/iv));
+  const per=Array.from({length:nI},()=>0);ev.forEach(e=>{const i=Math.min(nI-1,Math.max(0,Math.floor((e.s-a)/iv)));per[i]++});
+  const peak=Math.max(...per),pi=per.indexOf(peak);
+  const live2=events.filter(live),aiN=live2.filter(e=>e.source==='ai').length;
+  const who=($('repTitle').value||'').trim();
+  const fm=(v,n=1)=>v==null?'–':v.toFixed(n);
+  const glance=[];
+  glance.push(total?'<b>'+total+'</b> instance'+(total===1?'':'s')+' of <b>'+seen.length+'</b> behaviour'+(seen.length===1?'':'s')+' were recorded in this '+fm(L,0)+'-second section.':'No behaviours were recorded in this section.');
+  if(seen.length){const top=[...seen].sort((x,y)=>y.count-x.count)[0];glance.push('Recorded most often: <b>'+esc(top.d.name)+'</b> ('+top.count+(top.count===1?' time':' times')+').')}
+  const dseen=seen.filter(x=>x.d.type==='duration').sort((x,y)=>y.total-x.total)[0];
+  if(dseen)glance.push('Longest in total: <b>'+esc(dseen.d.name)+'</b>, about '+fm(dseen.total,0)+' seconds ('+fm(dseen.pctTime,0)+'% of the section).');
+  if(total&&nI>1&&peak>0)glance.push('Busiest '+iv+'-second period: <b>'+fmt(a+pi*iv)+' to '+fmt(Math.min(b,a+(pi+1)*iv))+'</b> ('+peak+' instance'+(peak===1?'':'s')+').');
+  if(L<60)glance.push('<span class="n">This is a short section, so rates per minute are only a rough guide.</span>');
+  const imgs={};
+  labelOverride=who||'Video section'; // keep the file name (which may identify someone) out of the chart images
+  try{
+    imgs.timeline=timelineCanvas().toDataURL('image/png');
+    CHARTS.forEach(ch=>{const c=document.createElement('canvas');ch.draw(c,true);imgs[ch.key]=c.toDataURL('image/png')});
+  }finally{labelOverride=null}
+  const chartBlocks=[['timeline','Timeline'],['counts','How often each behaviour was recorded'],['time','Time spent (behaviours that last a while)'],['by-interval','What happened when'],['abc','Before and after (antecedents and consequences)']]
+    .map(([k,t])=>'<section class="card"><h2>'+esc(t)+'</h2><img alt="'+esc(t)+'" src="'+imgs[k]+'"><p class="how"><b>How to read this:</b> '+esc(HOWTO[k])+'</p></section>').join('');
+  const cards=seen.map(x=>{
+    const d=x.d,ant=topTexts(d.id,'ant'),con=topTexts(d.id,'con'),strip=behaviourStrip(d).toDataURL('image/png');
+    const li=l=>l.length?'<ul>'+l.map(o=>'<li>'+esc(o.t)+' <span class="n">('+o.n+')</span></li>').join('')+'</ul>':'<p class="n">None written down.</p>';
+    return '<section class="card beh" style="border-left:8px solid '+d.color+'"><h3>'+esc(d.name)+' <span class="tag">'+(d.type==='duration'?'lasts a while':'single instance')+'</span></h3>'
+      +(d.definition?'<p><b>What was counted:</b> '+esc(d.definition)+'</p>':'')
+      +'<div class="stats"><div><b>'+x.count+'</b><span>time'+(x.count===1?'':'s')+' recorded</span></div><div><b>'+fm(x.rate)+'</b><span>per minute</span></div>'
+      +(d.type==='duration'?'<div><b>'+fm(x.total,0)+' s</b><span>in total ('+fm(x.pctTime,0)+'%)</span></div><div><b>'+fm(x.mean)+' s</b><span>average length</span></div>':'')
+      +'<div><b>'+fmt(x.latency)+'</b><span>first seen</span></div></div>'
+      +'<img alt="When '+esc(d.name)+' happened" src="'+strip+'">'
+      +'<div class="two"><div><h4>What was happening just before</h4>'+li(ant)+'</div><div><h4>What happened just after</h4>'+li(con)+'</div></div></section>';
+  }).join('');
+  const logRows=[...live2].sort((x,y)=>x.start-y.start).map(e=>{const d=def(e.bid);return '<tr><td>'+fmt(e.start)+'</td><td>'+(d.type==='duration'&&e.end!=null?fmt(e.end):'–')+'</td><td>'+esc(d.name)+(e.source==='ai'?' (AI-suggested, accepted)':'')+'</td><td>'+esc(e.ant)+'</td><td>'+esc(e.con)+'</td><td>'+esc(e.note)+'</td></tr>'}).join('');
+  const sumRows=S.map(s=>'<tr><td>'+esc(s.d.name)+'</td><td>'+s.count+'</td><td>'+fm(s.rate)+'</td><td>'+(s.d.type==='duration'?fm(s.total):'–')+'</td><td>'+(s.d.type==='duration'?fm(s.pctTime):'–')+'</td><td>'+fm(s.mean)+'</td><td>'+(s.latency==null?'–':fmt(s.latency))+'</td><td>'+fm(s.pctIvl,0)+'%</td></tr>').join('');
+  const para=t=>t.trim()?t.trim().split(/\n+/).map(x=>'<p>'+esc(x)+'</p>').join(''):'';
+  const intro=staff
+    ?'This report summarises behaviours coded from a video section, with charts to support team review. Entries were coded by a clinician; any AI-suggested entries are included only after the clinician accepted them.'
+    :'This report turns what was seen in a short video into pictures and plain-language notes. It is meant to help you and the team talk about what is happening and what might help. It is not a diagnosis, and a short video cannot show everything.';
+  const css='body{font:15px/1.5 system-ui,Segoe UI,sans-serif;max-width:980px;margin:0 auto;padding:24px 18px;color:#1c2430;background:#fff}h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:0 0 8px}h3{font-size:18px;margin:0 0 6px}h4{font-size:13px;margin:10px 0 4px;color:#475569}.sub{color:#475569;margin:0 0 16px}.card{border:1px solid #dde1e7;border-radius:10px;padding:14px 16px;margin:16px 0;page-break-inside:avoid}img{max-width:100%;border:1px solid #eef1f5;border-radius:6px;display:block;margin:8px 0}.how{background:#f1f5f9;border-radius:8px;padding:8px 10px;font-size:14px;margin:8px 0 0}.glance li{margin:4px 0}.n{color:#64748b;font-size:13px}.tag{font-size:12px;font-weight:400;background:#ede9fe;color:#5b21b6;border-radius:99px;padding:1px 8px;margin-left:6px;vertical-align:middle}.stats{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.stats div{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:6px 12px;min-width:92px}.stats b{display:block;font-size:20px}.stats span{font-size:12px;color:#64748b}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}ul{margin:4px 0;padding-left:20px}table{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0}th,td{border-bottom:1px solid #dde1e7;padding:4px 6px;text-align:left;vertical-align:top}th{color:#64748b;font-size:12px}dt{font-weight:600;margin-top:8px}dd{margin:0 0 0 0;color:#334155}.note{background:#fffbeb;border:1px solid #fde68a}.steps{background:#f0fdf4;border:1px solid #bbf7d0}@media(max-width:640px){.two{grid-template-columns:1fr}}@media print{body{padding:0}.card{break-inside:avoid}}';
+  return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Behaviour report'+(who?' - '+esc(who):'')+'</title><style>'+css+'</style></head><body>'
+    +'<h1>Behaviour report'+(who?': '+esc(who):'')+'</h1>'
+    +'<p class="sub">'+(staff?'For staff':'For parents and carers')+' · Video section '+fmt(a)+' to '+fmt(b)+' ('+fm(L,0)+' seconds) · Prepared '+esc(new Date().toLocaleDateString())+'</p>'
+    +'<section class="card"><p>'+esc(intro)+'</p></section>'
+    +'<section class="card"><h2>At a glance</h2><ul class="glance">'+glance.map(g=>'<li>'+g+'</li>').join('')+'</ul></section>'
+    +($('repSum').value.trim()?'<section class="card"><h2>Clinician summary</h2>'+para($('repSum').value)+'</section>':'')
+    +chartBlocks
+    +'<h2 style="margin-top:28px">Each behaviour in detail</h2>'
+    +(cards||'<p class="n">No behaviours were recorded in this section.</p>')
+    +(unseen.length?'<p class="n">Not seen in this section: '+unseen.map(x=>esc(x.d.name)).join(', ')+'.</p>':'')
+    +($('repSteps').value.trim()?'<section class="card steps"><h2>Suggested next steps</h2>'+para($('repSteps').value)+'</section>':'')
+    +(staff?'<section class="card"><h2>Coding details</h2><table><tr><th>Behaviour</th><th>Count</th><th>Per min</th><th>Total s</th><th>% time</th><th>Mean s</th><th>Latency</th><th>% of '+iv+' s intervals</th></tr>'+sumRows+'</table>'
+      +'<h4>Full log</h4><table><tr><th>Start</th><th>End</th><th>Behaviour</th><th>Before</th><th>After</th><th>Note</th></tr>'+logRows+'</table>'
+      +'<p class="n">Entries: '+live2.length+' ('+(live2.length-aiN)+' coded by hand, '+aiN+' AI-suggested and accepted).</p></section>':'')
+    +'<section class="card"><h2>Words used in this report</h2><dl>'+GLOSS.map(([t,d])=>'<dt>'+esc(t)+'</dt><dd>'+esc(d)+'</dd>').join('')+'</dl></section>'
+    +'<section class="card note"><h2>Please keep in mind</h2><ul><li>This comes from one short video. Behaviour can look different on other days, in other places and with other people.</li>'
+    +'<li>The charts show what was recorded, not why it happened. The team looks at the bigger picture before deciding what to do.</li>'
+    +'<li>Movement and loudness are measured by the computer and are only a guide.</li>'
+    +'<li>This report does not contain the video or any pictures from it.</li>'
+    +'<li>This report is confidential and is meant only for the people supporting this person.</li></ul></section>'
+    +'</body></html>';
+}
+$('bEdu').onclick=()=>{saveRep();const nm=($('repTitle').value||'').trim().replace(/[^\w-]+/g,'_')||'report';dl(nm+'-education-'+$('repAud').value+'.html',new Blob([buildEduReport()],{type:'text/html'}))};
 
 /* ---------- AI suggestions ---------- */
 let aiOK=false,aiFrames=[],aiCancel=false;
