@@ -178,6 +178,15 @@ progress{width:160px}
   </div>
   <div class="card">
     <h2>Log</h2>
+    <div class="row" id="addRow" style="margin:0 0 8px">
+      <b>Add an entry</b>
+      <select id="addBid"></select>
+      <label>Start <input type="text" id="addStart" size="7" placeholder="m:ss"></label>
+      <label id="addEndL">End <input type="text" id="addEnd" size="7" placeholder="m:ss"></label>
+      <button id="bAddNow" class="sm" title="Fill start with the video's current time">Now</button>
+      <button id="bAddEntry" class="pri sm">Add to log</button>
+      <span class="hint" id="addMsg">Works any time, including after AI suggestions. Times: 1:23.5 or seconds. Leave End blank for an open duration.</span>
+    </div>
     <div class="scroll" style="max-height:340px"><table id="logTbl"></table></div>
     <div class="row"><button id="bAcceptAll">Accept all AI</button><button id="bRejectAll">Reject all AI</button><button id="bClear">Clear log</button></div>
   </div>
@@ -347,7 +356,27 @@ function renderDefs(){
 $('bAddDef').onclick=()=>{defs.push({id:'b'+Date.now(),color:COLORS[defs.length%COLORS.length],name:'New behaviour',key:'',type:'event',definition:''});save();renderAll()};
 $('bResetDefs').onclick=()=>{if(confirm('Reset definitions to examples? Existing log entries will be orphaned.')){mkDefs(EXAMPLE);save();renderAll()}};
 
+const parseT=v=>{v=(v||'').trim();if(!v)return null;const m=v.match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);return m?(m[1]?+m[1]*60:0)+ +m[2]:NaN};
+function renderAddRow(){
+  const sel=$('addBid'),cur=sel.value;
+  sel.innerHTML=defs.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}${d.type==='duration'?' (duration)':''}</option>`).join('');
+  if(defs.some(d=>d.id===cur))sel.value=cur;
+  const dd=def(sel.value);$('addEndL').style.display=dd&&dd.type==='duration'?'':'none';
+}
+$('addBid').onchange=renderAddRow;
+$('bAddNow').onclick=()=>{$('addStart').value=fmt(vid.currentTime||0)};
+$('bAddEntry').onclick=()=>{
+  const m=$('addMsg'),d=def($('addBid').value);if(!d){m.textContent='Add a behaviour first.';return}
+  let st=parseT($('addStart').value);if(st==null){st=+(vid.currentTime||0).toFixed(3)}
+  const en=d.type==='duration'?parseT($('addEnd').value):st;
+  if(Number.isNaN(st)||Number.isNaN(en)){m.textContent='Could not read that time. Use 1:23.5 or seconds.';return}
+  if(en!=null&&en<st){m.textContent='End is before start.';return}
+  events.push({id:nid++,source:'manual',status:'accepted',bid:d.id,start:st,end:en,ant:'',con:'',note:''});
+  $('addStart').value=$('addEnd').value='';m.textContent='Added "'+d.name+'" at '+fmt(st)+'. Fill in before/after in the log if needed.';
+  save();renderAll();
+};
 function renderLog(){
+  renderAddRow();
   const t=$('logTbl');
   t.innerHTML='<tr><th>Start</th><th>End</th><th>Behaviour</th><th>Antecedent</th><th>Consequence</th><th>Note</th><th></th></tr>';
   [...events].sort((a,b)=>a.start-b.start).forEach(e=>{
