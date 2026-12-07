@@ -214,6 +214,7 @@ const EXAMPLE=[
  {name:'Floor dropping',key:'8',type:'duration',definition:'Lowering the whole body to sit, kneel or lie on the floor, other than when the activity calls for it. Lasts from when the body reaches the floor until the person gets up.'},
  {name:'Jumping',key:'9',type:'event',definition:'Both feet leaving the ground, on the spot or while moving, other than as part of a planned activity. Count each jump or each run of jumps as one instance.'},
  {name:'Pacing',key:'0',type:'duration',definition:'Walking back and forth repeatedly over the same short path or area, without a task-related purpose.'},
+ {name:'Task refusal',key:'r',type:'duration',definition:'Not starting or stopping a requested task or demand, for example saying no, turning away, pushing materials away, or ignoring the instruction. Lasts from the request until the person starts the task or the demand is dropped.'},
 ];
 let defs=[],events=[],win={in:0,out:0},fileKey='',fileName='',nid=1,sel=null,curFile=null;
 
@@ -230,20 +231,20 @@ const dur=()=>vid.duration||0;
 
 /* ---------- persistence ---------- */
 const LS={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
-function save(){if(!fileKey)return;LS.set('ba:'+fileKey,JSON.stringify({v:2,defs,events,win}));LS.set('ba:defs',JSON.stringify(defs));LS.set('ba:defsV','2')}
+function save(){if(!fileKey)return;LS.set('ba:'+fileKey,JSON.stringify({v:DEFS_V,defs,events,win}));LS.set('ba:defs',JSON.stringify(defs));LS.set('ba:defsV',String(DEFS_V))}
 // Setups saved before version 2 lack the newer example behaviours; add them once, never overwriting existing ones.
-const NEW_V2=['Floor dropping','Jumping','Pacing'];
-function mergeV2(){
-  NEW_V2.forEach(n=>{
+const DEFS_V=3,NEW_BY_V={2:['Floor dropping','Jumping','Pacing'],3:['Task refusal']};
+function mergeV2(from=1){
+  Object.entries(NEW_BY_V).filter(([v])=>+v>from).flatMap(([,a])=>a).forEach(n=>{
     if(defs.some(d=>d.name===n))return;
     const ex=EXAMPLE.find(e=>e.name===n);if(!ex)return;
     defs.push({id:'b'+Date.now()+Math.random().toString(36).slice(2,6),color:COLORS[defs.length%COLORS.length],...ex,key:defs.some(d=>d.key===ex.key)?'':ex.key});
   });
 }
 function loadSaved(){
-  const d=LS.get('ba:defs');if(d)try{defs=JSON.parse(d);if(LS.get('ba:defsV')!=='2')mergeV2()}catch{}
+  const d=LS.get('ba:defs');if(d)try{defs=JSON.parse(d);const dv=+LS.get('ba:defsV')||1;if(dv<DEFS_V)mergeV2(dv)}catch{}
   const s=LS.get('ba:'+fileKey);
-  if(s)try{const o=JSON.parse(s);defs=o.defs;events=o.events;win=o.win;if((o.v||1)<2)mergeV2()}catch{}
+  if(s)try{const o=JSON.parse(s);defs=o.defs;events=o.events;win=o.win;if((o.v||1)<DEFS_V)mergeV2(o.v||1)}catch{}
   fixDefs();fixEvents();nid=events.reduce((m,e)=>Math.max(m,e.id),0)+1;
 }
 

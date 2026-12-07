@@ -75,8 +75,8 @@ stay self-contained; if you change the logo files, the embedded copies in `index
 ## Built-in behaviours
 
 Verbal and physical aggression, self-injury, property destruction, elopement, crying/distress, on-task
-engagement, floor dropping (key 8), jumping (key 9) and pacing (key 0). Older saved setups gain the last
-three once, without changing anything else. Replace the written definitions with your own. Brief behaviours
+engagement, floor dropping (key 8), jumping (key 9), pacing (key 0) and task refusal (key R). Older saved
+setups gain any newer behaviours once, without changing anything else. Replace the written definitions with your own. Brief behaviours
 such as jumping can fall between frames at the default 1 s interval; use 0.5 s for these.
 
 ## Audio (loudness and speech)
