@@ -7,6 +7,8 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import Anthropic from '@anthropic-ai/sdk';
 
@@ -18,6 +20,7 @@ const MAX_BODY = 30 * 1024 * 1024;
 const MAX_FRAMES = 40;
 const WHISPER = process.env.BA_WHISPER || 'Xenova/whisper-base'; // multilingual; BA_WHISPER=Xenova/whisper-small is more accurate
 const WHISPER_LANG = process.env.BA_LANG || undefined;           // e.g. 'english'; default is auto-detect
+const MAX_HTML_BYTES = 48 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 64 * 1024 * 1024;                          // 16 kHz mono float32, about 16 minutes
 
 const client = MOCK ? null : new Anthropic(); // zero-arg: env key or `ant auth login` profile
@@ -81,6 +84,55 @@ function mockObservations(frames, defs) {
   if (ev) out.push({ behaviour: ev.name, start: +(t0 + span / 2).toFixed(2), end: +(t0 + span / 2).toFixed(2), confidence: 0.6, evidence: '[MOCK] canned example', antecedent: '[MOCK] example antecedent', consequence: '' });
   if (du) out.push({ behaviour: du.name, start: +(t0 + span * 0.25).toFixed(2), end: +(t0 + span * 0.5).toFixed(2), confidence: 0.4, evidence: '[MOCK] canned example', antecedent: '', consequence: '' });
   return out;
+}
+
+// ---- PDF: render the report HTML with the locally installed Edge/Chrome (headless). Nothing leaves this computer.
+function findBrowser() {
+  const c = [
+    process.env.BA_BROWSER,
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Google\\Chrome\\Application\\chrome.exe'),
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge',
+  ].filter(Boolean);
+  return c.find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
+}
+
+async function htmlToPdf(html) {
+  const exe = findBrowser();
+  if (!exe) throw Object.assign(new Error('No Edge or Chrome found to make the PDF. Use Print, then Save as PDF, instead (or set BA_BROWSER to the browser path).'), { status: 501 });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-pdf-'));
+  try {
+    const inp = path.join(dir, 'report.html'), out = path.join(dir, 'report.pdf');
+    // Block every network or file load while rendering: the report is fully self-contained.
+    const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">`;
+    fs.writeFileSync(inp, html.includes('<head>') ? html.replace('<head>', '<head>' + csp) : csp + html);
+    const url = 'file:///' + inp.replace(/\\/g, '/').replace(/^\//, '');
+    const args = ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+      '--no-pdf-header-footer', '--print-to-pdf-no-header', `--user-data-dir=${path.join(dir, 'profile')}`, `--print-to-pdf=${out}`, '--virtual-time-budget=8000', url];
+    await new Promise((resolve, reject) => {
+      const child = spawn(exe, args, { stdio: 'ignore', windowsHide: true });
+      const timer = setTimeout(() => { child.kill(); reject(Object.assign(new Error('PDF took too long'), { status: 504 })); }, 90000);
+      child.on('error', (e) => { clearTimeout(timer); reject(e); });
+      child.on('exit', () => { clearTimeout(timer); resolve(); });
+    });
+    // The launcher can exit before the PDF is written, so wait for the file to appear and stop growing.
+    let last = -1;
+    for (let i = 0; i < 240; i++) {
+      const sz = fs.existsSync(out) ? fs.statSync(out).size : 0;
+      if (sz > 500 && sz === last) break;
+      last = sz;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    if (!fs.existsSync(out) || fs.statSync(out).size < 500) throw Object.assign(new Error('The browser did not produce a PDF.'), { status: 502 });
+    return fs.readFileSync(out);
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch { /* browser may still hold its profile folder; the OS temp cleaner will remove it */ }
+  }
 }
 
 let asrPromise = null;
@@ -158,6 +210,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/api/status') {
       return send(res, 200, { ok: true, mock: MOCK, model: MOCK ? 'mock' : MODEL, whisper: MOCK ? 'mock' : WHISPER });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/pdf') {
+      if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host || '')) return send(res, 403, { error: 'Forbidden' });
+      const origin = req.headers.origin;
+      if (origin && origin !== `http://${req.headers.host}`) return send(res, 403, { error: 'Forbidden' });
+      const pdf = await htmlToPdf(await readBody(req, MAX_HTML_BYTES));
+      res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store', 'content-length': pdf.length });
+      return res.end(pdf);
     }
     if (req.method === 'POST' && url.pathname === '/api/transcribe') {
       if (!/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host || '')) return send(res, 403, { error: 'Forbidden' });

@@ -52,10 +52,17 @@ behaviour (what was counted, how often, when, what usually came before and after
 "please keep in mind" note. The staff version adds the summary table and full log.
 
 - The video's file name is never printed, in the text or the chart images. Only the name or ID you type.
-- Only your own codes and accepted AI suggestions are included. It contains no video or frames.
+- Only your own codes and accepted AI suggestions are included. By default it contains no video or pictures.
 - The at-a-glance sentences are descriptive counts only. Interpretation and next steps are your words.
 - It is confidential clinical information: store and share it as you would any client record.
-- To make a PDF, open the file and use the browser's Print > Save as PDF.
+- **PDF:** use **Download education report (PDF)** (or **Data report (PDF)**). The local server renders it with the
+  Edge or Chrome already installed on this computer (nothing is uploaded; set `BA_BROWSER` to a browser path if
+  none is found). Without the server, it opens the print view so you can choose Save as PDF.
+- **Still pictures (optional, off by default):** tick *Include still pictures from the video*. Each behaviour gets
+  1 to 3 stills taken at moments it was recorded, with the time stamped on them. *Zoom in* crops to the area
+  that moved most around that moment (falls back to the whole frame). The pictures are made on this computer
+  and go only into the file you download, never to Claude. They show the person and surroundings and are not
+  blurred, so you are asked to confirm each time and the report's notes change to say it contains pictures.
 
 ## Branding
 

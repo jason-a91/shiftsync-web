@@ -137,7 +137,7 @@ progress{width:160px}
   </div>
   <div class="card">
     <h2>Charts <span class="hint">(accepted entries in the analysis window)</span></h2>
-    <div class="row" style="margin-top:0"><button id="bReport">Download data report (HTML)</button>
+    <div class="row" style="margin-top:0"><button id="bReport">Download data report (HTML)</button><button id="bReportPdf">Data report (PDF)</button>
       <span class="hint">Each chart also has its own PNG button. Reports contain no video or frames.</span></div>
     <div style="margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#f8fafc">
       <b>Education report</b> <span class="hint">for parents / carers or staff: plain-language, with every chart and a section for each behaviour</span>
@@ -149,8 +149,17 @@ progress{width:160px}
       <textarea id="repSum" rows="3" style="width:100%"></textarea>
       <div class="hint" style="margin-top:6px">Suggested next steps (your words)</div>
       <textarea id="repSteps" rows="3" style="width:100%"></textarea>
-      <div class="row"><button class="pri" id="bEdu">Download education report</button>
-        <span class="hint">The video file name is never printed. Only the name or ID you type above.</span></div>
+      <div style="margin-top:8px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px">
+        <label><input type="checkbox" id="repPics"> Include still pictures from the video, showing where each behaviour happened</label>
+        <div class="row" id="repPicOpts" style="margin-top:6px" hidden>
+          <label>Pictures per behaviour <select id="repPicN"><option>1</option><option selected>2</option><option>3</option></select></label>
+          <label><input type="checkbox" id="repZoom" checked> Zoom in on the area with the most movement</label>
+        </div>
+        <div class="hint" id="repPicWarn" hidden style="color:#b45309">Pictures show the person and their surroundings. They are made on this computer and go into the file you download, not to Claude. Only share the report with people who are meant to see it, and with the person's (or their guardian's) consent.</div>
+      </div>
+      <div class="row"><button class="pri" id="bEdu">Download education report (HTML)</button>
+        <button class="pri" id="bEduPdf">Download education report (PDF)</button>
+        <span class="hint" id="eduMsg">The video file name is never printed. Only the name or ID you type above.</span></div>
     </div>
     <div id="chartBox" style="margin-top:14px"></div>
   </div>
@@ -707,7 +716,67 @@ const GLOSS=[
   ['Movement (motion energy)','How much the picture changed from moment to moment. People walking past or the camera moving also count.'],
   ['Loudness','How loud the sound was. Loud does not mean angry or upset.']
 ];
-function buildEduReport(){
+/* ---------- still pictures + PDF ---------- */
+async function collectStills(n,zoom){
+  const picks=[];
+  summary().filter(x=>x.count>0).forEach(x=>{
+    const es=clipped().filter(e=>e.bid===x.d.id).sort((p,q)=>p.s-q.s);
+    const chosen=[];
+    if(es.length<=n)chosen.push(...es);else for(let i=0;i<n;i++)chosen.push(es[Math.round(i*(es.length-1)/Math.max(1,n-1))]);
+    chosen.forEach(e=>picks.push({bid:x.d.id,e,t:(x.d.type==='duration'&&e.f!=null)?(e.s+e.f)/2:e.s}));
+  });
+  const out={};if(!picks.length)return out;
+  const v=mkOffscreen(),D=await realDuration(v);
+  const full=document.createElement('canvas'),fg=full.getContext('2d'),sm=[document.createElement('canvas'),document.createElement('canvas')];
+  const grab=async(t,c,wd)=>{await seekV(v,Math.min(Math.max(0,t),D));const sc=wd/(v.videoWidth||wd);c.width=Math.max(1,Math.round((v.videoWidth||wd)*sc));c.height=Math.max(1,Math.round((v.videoHeight||wd*.75)*sc));c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c.getContext('2d')};
+  for(const pk of picks){
+    const t=Math.min(pk.t,D);
+    await grab(t,full,720);
+    let box=null;
+    if(zoom){
+      const g1=await grab(t-.3,sm[0],96),g2=await grab(t+.3,sm[1],96),w=sm[0].width,h=sm[0].height;
+      const A=g1.getImageData(0,0,w,h).data,B=g2.getImageData(0,0,w,h).data;
+      let x0=w,y0=h,x1=-1,y1=-1,cnt=0;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4,d=Math.abs(A[i]-B[i])+Math.abs(A[i+1]-B[i+1])+Math.abs(A[i+2]-B[i+2]);if(d>60){cnt++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}
+      if(cnt>w*h*.003&&x1>=x0){
+        let bw=(x1-x0+1)/w,bh=(y1-y0+1)/h;const cx=(x0+x1+1)/2/w,cy=(y0+y1+1)/2/h;
+        bw=Math.min(1,Math.max(.4,bw*1.4));bh=Math.min(1,Math.max(.4,bh*1.4));
+        if(bw<.95||bh<.95)box={x:Math.min(1-bw,Math.max(0,cx-bw/2)),y:Math.min(1-bh,Math.max(0,cy-bh/2)),w:bw,h:bh};
+      }
+    }
+    const o=document.createElement('canvas');
+    if(box){const sx=box.x*full.width,sy=box.y*full.height,sw=box.w*full.width,sh=box.h*full.height;o.width=Math.min(520,Math.round(sw));o.height=Math.round(o.width*sh/sw);o.getContext('2d').drawImage(full,sx,sy,sw,sh,0,0,o.width,o.height)}
+    else{o.width=Math.min(520,full.width);o.height=Math.round(o.width*full.height/full.width);o.getContext('2d').drawImage(full,0,0,o.width,o.height)}
+    const g=o.getContext('2d');g.font='bold 13px system-ui,sans-serif';const lab=fmt(t)+(box?' · zoomed':'');const tw=g.measureText(lab).width+12;g.fillStyle='rgba(15,42,95,.85)';g.fillRect(0,o.height-22,tw,22);g.fillStyle='#fff';g.fillText(lab,6,o.height-6);
+    (out[pk.bid]=out[pk.bid]||[]).push({t,zoom:!!box,url:o.toDataURL('image/jpeg',.78)});
+  }
+  v.removeAttribute('src');v.load();return out;
+}
+async function pdfOf(html,name,msgEl){
+  const say=m=>{if(msgEl)msgEl.textContent=m};
+  say('Making PDF…');
+  try{
+    const r=await fetch('/api/pdf',{method:'POST',headers:{'content-type':'text/html'},body:html});
+    if(!r.ok){let m='';try{m=(await r.json()).error}catch{}throw new Error(m||('HTTP '+r.status))}
+    dl(name,await r.blob());say('PDF downloaded.');
+  }catch(e){
+    say('Could not make the PDF automatically ('+e.message+'). Opening the print view: choose "Save as PDF".');
+    const w=window.open(URL.createObjectURL(new Blob([html.replace('</body>','<script>onload=function(){setTimeout(function(){print()},600)}<\/script></body>')],{type:'text/html'})));
+    if(!w)say('Pop-up blocked. Download the HTML report and use Print, then Save as PDF.');
+  }
+}
+async function eduHtml(msgEl){
+  saveRep();let stills=null;
+  if($('repPics').checked){
+    if(!confirm('This report will include still pictures from the video. They show the person and their surroundings. Continue?'))return null;
+    if(msgEl)msgEl.textContent='Making pictures…';
+    stills=await collectStills(+$('repPicN').value,$('repZoom').checked);
+  }
+  return buildEduReport(stills);
+}
+$('repPics').onchange=()=>{$('repPicOpts').hidden=$('repPicWarn').hidden=!$('repPics').checked};
+const eduName=()=>(($('repTitle').value||'').trim().replace(/[^\w-]+/g,'_')||'report')+'-education-'+$('repAud').value;
+function buildEduReport(stills){
   const aud=$('repAud').value,staff=aud==='staff';
   const a=win.in,b=win.out||dur(),L=b-a,iv=Math.max(1,+$('ivl').value||10),S=summary(),seen=S.filter(x=>x.count>0),unseen=S.filter(x=>x.count===0);
   const ev=clipped(),total=ev.length,nI=Math.max(1,Math.ceil(Math.max(L,.001)/iv));
@@ -740,6 +809,7 @@ function buildEduReport(){
       +(d.type==='duration'?'<div><b>'+fm(x.total,0)+' s</b><span>in total ('+fm(x.pctTime,0)+'%)</span></div><div><b>'+fm(x.mean)+' s</b><span>average length</span></div>':'')
       +'<div><b>'+fmt(x.latency)+'</b><span>first seen</span></div></div>'
       +'<img alt="When '+esc(d.name)+' happened" src="'+strip+'">'
+      +(stills&&stills[d.id]?'<h4>Pictures from the video</h4><div class="pics">'+stills[d.id].map(p=>'<figure><img alt="Still from '+fmt(p.t)+'" src="'+p.url+'"><figcaption>'+fmt(p.t)+' into the video'+(p.zoom?' (zoomed in on the area with most movement)':'')+'</figcaption></figure>').join('')+'</div>':'')
       +'<div class="two"><div><h4>What was happening just before</h4>'+li(ant)+'</div><div><h4>What happened just after</h4>'+li(con)+'</div></div></section>';
   }).join('');
   const logRows=[...live2].sort((x,y)=>x.start-y.start).map(e=>{const d=def(e.bid);return '<tr><td>'+fmt(e.start)+'</td><td>'+(d.type==='duration'&&e.end!=null?fmt(e.end):'–')+'</td><td>'+esc(d.name)+(e.source==='ai'?' (AI-suggested, accepted)':'')+'</td><td>'+esc(e.ant)+'</td><td>'+esc(e.con)+'</td><td>'+esc(e.note)+'</td></tr>'}).join('');
@@ -748,7 +818,7 @@ function buildEduReport(){
   const intro=staff
     ?'This report summarises behaviours coded from a video section, with charts to support team review. Entries were coded by a clinician; any AI-suggested entries are included only after the clinician accepted them.'
     :'This report turns what was seen in a short video into pictures and plain-language notes. It is meant to help you and the team talk about what is happening and what might help. It is not a diagnosis, and a short video cannot show everything.';
-  const css='body{font:15px/1.5 system-ui,Segoe UI,sans-serif;max-width:980px;margin:0 auto;padding:24px 18px;color:#1c2430;background:#fff}h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:0 0 8px}h3{font-size:18px;margin:0 0 6px}h4{font-size:13px;margin:10px 0 4px;color:#475569}.sub{color:#475569;margin:0 0 16px}.card{border:1px solid #dde1e7;border-radius:10px;padding:14px 16px;margin:16px 0;page-break-inside:avoid}img{max-width:100%;border:1px solid #eef1f5;border-radius:6px;display:block;margin:8px 0}.how{background:#f1f5f9;border-radius:8px;padding:8px 10px;font-size:14px;margin:8px 0 0}.glance li{margin:4px 0}.n{color:#64748b;font-size:13px}.tag{font-size:12px;font-weight:400;background:#ede9fe;color:#5b21b6;border-radius:99px;padding:1px 8px;margin-left:6px;vertical-align:middle}.stats{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.stats div{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:6px 12px;min-width:92px}.stats b{display:block;font-size:20px}.stats span{font-size:12px;color:#64748b}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}ul{margin:4px 0;padding-left:20px}table{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0}th,td{border-bottom:1px solid #dde1e7;padding:4px 6px;text-align:left;vertical-align:top}th{color:#64748b;font-size:12px}dt{font-weight:600;margin-top:8px}dd{margin:0 0 0 0;color:#334155}.note{background:#fffbeb;border:1px solid #fde68a}.steps{background:#f0fdf4;border:1px solid #bbf7d0}@media(max-width:640px){.two{grid-template-columns:1fr}}@media print{body{padding:0}.card{break-inside:avoid}}'+LH_CSS;
+  const css='body{font:15px/1.5 system-ui,Segoe UI,sans-serif;max-width:980px;margin:0 auto;padding:24px 18px;color:#1c2430;background:#fff}h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:0 0 8px}h3{font-size:18px;margin:0 0 6px}h4{font-size:13px;margin:10px 0 4px;color:#475569}.sub{color:#475569;margin:0 0 16px}.card{border:1px solid #dde1e7;border-radius:10px;padding:14px 16px;margin:16px 0;page-break-inside:avoid}img{max-width:100%;border:1px solid #eef1f5;border-radius:6px;display:block;margin:8px 0}.how{background:#f1f5f9;border-radius:8px;padding:8px 10px;font-size:14px;margin:8px 0 0}.glance li{margin:4px 0}.n{color:#64748b;font-size:13px}.tag{font-size:12px;font-weight:400;background:#ede9fe;color:#5b21b6;border-radius:99px;padding:1px 8px;margin-left:6px;vertical-align:middle}.stats{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.stats div{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:6px 12px;min-width:92px}.stats b{display:block;font-size:20px}.stats span{font-size:12px;color:#64748b}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}ul{margin:4px 0;padding-left:20px}table{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0}th,td{border-bottom:1px solid #dde1e7;padding:4px 6px;text-align:left;vertical-align:top}th{color:#64748b;font-size:12px}dt{font-weight:600;margin-top:8px}dd{margin:0 0 0 0;color:#334155}.note{background:#fffbeb;border:1px solid #fde68a}.steps{background:#f0fdf4;border:1px solid #bbf7d0}@media(max-width:640px){.two{grid-template-columns:1fr}}.pics{display:flex;gap:10px;flex-wrap:wrap}.pics figure{margin:0;flex:1 1 200px;max-width:320px}.pics img{margin:0;width:100%}.pics figcaption{font-size:12px;color:#64748b;margin-top:2px}@media print{body{padding:0}.card{break-inside:avoid}}'+LH_CSS;
   return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Behaviour report'+(who?' - '+esc(who):'')+'</title><style>'+css+'</style></head><body>'
     +letterhead()
     +'<h1>Behaviour report'+(who?': '+esc(who):'')+'</h1>'
@@ -768,11 +838,13 @@ function buildEduReport(){
     +'<section class="card note"><h2>Please keep in mind</h2><ul><li>This comes from one short video. Behaviour can look different on other days, in other places and with other people.</li>'
     +'<li>The charts show what was recorded, not why it happened. The team looks at the bigger picture before deciding what to do.</li>'
     +'<li>Movement and loudness are measured by the computer and are only a guide.</li>'
-    +'<li>This report does not contain the video or any pictures from it.</li>'
+    +'<li>'+(stills?'This report contains a few still pictures from the video. They show the person and their surroundings, so please store and share it carefully.':'This report does not contain the video or any pictures from it.')+'</li>'
     +'<li>This report is confidential and is meant only for the people supporting this person.</li></ul></section>'
     +lhFooter()+'</body></html>';
 }
-$('bEdu').onclick=()=>{saveRep();const nm=($('repTitle').value||'').trim().replace(/[^\w-]+/g,'_')||'report';dl(nm+'-education-'+$('repAud').value+'.html',new Blob([buildEduReport()],{type:'text/html'}))};
+$('bEdu').onclick=async()=>{const m=$('eduMsg'),h=await eduHtml(m);if(h==null){m.textContent='';return}dl(eduName()+'.html',new Blob([h],{type:'text/html'}));m.textContent='Report downloaded.'};
+$('bEduPdf').onclick=async()=>{const m=$('eduMsg'),h=await eduHtml(m);if(h==null){m.textContent='';return}await pdfOf(h,eduName()+'.pdf',m)};
+$('bReportPdf').onclick=()=>pdfOf(buildReport(),base()+'-report.pdf',$('eduMsg'));
 
 /* ---------- AI suggestions ---------- */
 let aiOK=false,aiFrames=[],aiCancel=false;
