@@ -39,12 +39,20 @@ tr.sel{background:#eff6ff}
 .scroll{max-height:300px;overflow:auto}
 .hint{color:var(--mute);font-size:12px}
 td input[type=text]{width:100%;min-width:60px}
+tr.ai td{background:#faf5ff}
+.tag{font-size:11px;border-radius:99px;padding:1px 7px;background:#ede9fe;color:#5b21b6;white-space:nowrap}
+.tag.ok{background:#dcfce7;color:#166534}
+.strip{display:flex;gap:4px;overflow-x:auto;padding:4px 0}
+.strip figure{margin:0;flex:none;text-align:center;font-size:10px;color:var(--mute)}
+.strip img{height:54px;border-radius:4px;display:block}
+.warn{background:#fef9c3;border:1px solid #fde68a;border-radius:8px;padding:8px;font-size:13px}
+progress{width:160px}
 </style>
 </head>
 <body>
 <header>
   <h1>Behaviour Analyser</h1>
-  <span class="badge">Private: video stays on this computer</span>
+  <span class="badge" id="privBadge">Video stays on this computer unless you send frames to AI</span>
   <span style="flex:1"></span>
   <button id="btnExportCsv">Export log (CSV)</button>
   <button id="btnExportSum">Export summary (CSV)</button>
@@ -89,9 +97,38 @@ td input[type=text]{width:100%;min-width:60px}
     <div class="hint">Antecedent/consequence text is attached to the next behaviour you log (ABC data). Edit any row afterwards in the log.</div>
   </div>
 
+  <div class="card" id="aiCard">
+    <h2>AI suggestions (Claude)</h2>
+    <div class="hint" id="aiStatus">Checking for the local server…</div>
+    <div class="row">
+      <label>Frame every <select id="aiIvl"><option value="0.5">0.5 s</option><option value="1" selected>1 s</option><option value="2">2 s</option></select></label>
+      <label>Extra context <input type="text" id="aiCtx" size="26" maxlength="300" placeholder="optional, e.g. 'classroom, 2 people'"></label>
+      <button id="bPrep" disabled>1. Prepare frames</button>
+    </div>
+    <div id="aiPrep" hidden>
+      <div class="hint" id="aiPrepInfo"></div>
+      <div class="strip" id="aiStrip"></div>
+      <div class="warn">These exact frames will be sent to Claude (an external service). Only send footage you have consent to use this way, or that is de-identified. Frames are shrunk but <b>not</b> blurred.</div>
+      <div class="row">
+        <label><input type="checkbox" id="aiConsent"> I confirm this footage is consented or de-identified</label>
+        <button id="bSend" class="pri" disabled>2. Send to Claude</button>
+        <button id="bAiCancel">Cancel</button>
+        <progress id="aiProg" value="0" max="1" hidden></progress>
+      </div>
+    </div>
+    <div class="hint" id="aiMsg"></div>
+    <div class="hint">Suggestions appear in the log as <span class="tag">AI</span>. They are not counted in the summary or exports until you accept them.</div>
+  </div>
+
   <div class="card">
     <h2>Timeline <span class="hint">(click to jump)</span></h2>
     <canvas id="tl" height="10"></canvas>
+    <div class="row">
+      <span class="hint" id="motionStat">Motion energy: not analysed yet</span>
+      <label class="hint">Burst threshold <input type="range" id="motThr" min="10" max="95" value="50" style="vertical-align:middle"></label>
+      <button class="sm" id="bMotion">Re-run motion analysis</button>
+    </div>
+    <div class="hint">Motion energy is the amount of change between frames, computed on this computer. Camera movement, people walking through and lighting changes also count as motion, so read it alongside the video.</div>
   </div>
 </section>
 
@@ -110,7 +147,7 @@ td input[type=text]{width:100%;min-width:60px}
   <div class="card">
     <h2>Log</h2>
     <div class="scroll" style="max-height:340px"><table id="logTbl"></table></div>
-    <div class="row"><button id="bClear">Clear log</button></div>
+    <div class="row"><button id="bAcceptAll">Accept all AI</button><button id="bRejectAll">Reject all AI</button><button id="bClear">Clear log</button></div>
   </div>
 </section>
 </main>
@@ -120,17 +157,20 @@ const $=id=>document.getElementById(id);
 const vid=$('vid');
 const COLORS=['#2563eb','#dc2626','#16a34a','#d97706','#7c3aed','#0891b2','#be185d','#65a30d'];
 const EXAMPLE=[
- {name:'Verbal aggression',key:'1',type:'event'},
- {name:'Physical aggression',key:'2',type:'event'},
- {name:'Self-injury',key:'3',type:'event'},
- {name:'Property destruction',key:'4',type:'event'},
- {name:'Elopement',key:'5',type:'duration'},
- {name:'Crying / distress',key:'6',type:'duration'},
- {name:'On-task engagement',key:'7',type:'duration'},
+ {name:'Verbal aggression',key:'1',type:'event',definition:'Shouting, swearing or threatening words directed at a person.'},
+ {name:'Physical aggression',key:'2',type:'event',definition:'Hitting, kicking, pushing, biting or throwing something at another person.'},
+ {name:'Self-injury',key:'3',type:'event',definition:'Hitting, biting or banging own body or head against a surface.'},
+ {name:'Property destruction',key:'4',type:'event',definition:'Breaking, ripping or forcefully throwing objects.'},
+ {name:'Elopement',key:'5',type:'duration',definition:'Leaving the designated area without permission.'},
+ {name:'Crying / distress',key:'6',type:'duration',definition:'Crying, screaming or visible distress.'},
+ {name:'On-task engagement',key:'7',type:'duration',definition:'Looking at and working on the assigned activity.'},
 ];
 let defs=[],events=[],win={in:0,out:0},fileKey='',fileName='',nid=1,sel=null;
 
-function mkDefs(a){defs=a.map((d,i)=>({id:'b'+(i+1),color:COLORS[i%COLORS.length],...d}))}
+function mkDefs(a){defs=a.map((d,i)=>({id:'b'+(i+1),color:COLORS[i%COLORS.length],definition:'',...d}))}
+const fixDefs=()=>defs.forEach(d=>{if(d.definition==null)d.definition=''});
+const fixEvents=()=>events.forEach(e=>{if(!e.source){e.source='manual';e.status='accepted'}});
+const live=e=>!(e.source==='ai'&&e.status==='suggested');
 mkDefs(EXAMPLE);
 
 const fmt=t=>{if(t==null)return'';const m=Math.floor(t/60);return m+':'+(t-m*60).toFixed(2).padStart(5,'0')};
@@ -145,7 +185,7 @@ function loadSaved(){
   const d=LS.get('ba:defs');if(d)try{defs=JSON.parse(d)}catch{}
   const s=LS.get('ba:'+fileKey);
   if(s)try{const o=JSON.parse(s);defs=o.defs;events=o.events;win=o.win}catch{}
-  nid=events.reduce((m,e)=>Math.max(m,e.id),0)+1;
+  fixDefs();fixEvents();nid=events.reduce((m,e)=>Math.max(m,e.id),0)+1;
 }
 
 /* ---------- video ---------- */
@@ -178,13 +218,13 @@ function setOut(){win.out=Math.max(vid.currentTime,win.in);save();renderAll()}
 $('bResetWin').onclick=()=>{win={in:0,out:dur()};save();renderAll()};
 
 /* ---------- coding ---------- */
-function openState(bid){return events.find(e=>e.bid===bid&&e.end==null&&def(bid).type==='duration')}
+function openState(bid){return events.find(e=>live(e)&&e.bid===bid&&e.end==null&&def(bid).type==='duration')}
 function code(bid){
   if(!vid.src)return;
   const d=def(bid),t=+vid.currentTime.toFixed(3),o=openState(bid);
   if(o){o.end=Math.max(t,o.start)}
   else{
-    events.push({id:nid++,bid,start:t,end:d.type==='duration'?null:t,ant:$('curAnt').value.trim(),con:$('curCon').value.trim(),note:''});
+    events.push({id:nid++,source:'manual',status:'accepted',bid,start:t,end:d.type==='duration'?null:t,ant:$('curAnt').value.trim(),con:$('curCon').value.trim(),note:''});
     $('curAnt').value='';$('curCon').value='';
   }
   save();renderAll();
@@ -206,7 +246,7 @@ document.addEventListener('keydown',e=>{
 /* ---------- analysis ---------- */
 function clipped(){
   const a=win.in,b=win.out||dur(),now=vid.currentTime||0;
-  return events.map(e=>{
+  return events.filter(live).map(e=>{
     const end=e.end==null?Math.max(now,e.start):e.end;
     return {...e,s:Math.max(e.start,a),f:Math.min(end,b),inside:e.start<=b&&end>=a};
   }).filter(e=>e.inside);
@@ -225,7 +265,7 @@ function summary(){
 }
 
 /* ---------- rendering ---------- */
-function renderAll(){renderBar();renderDefs();renderLog();renderSum();renderLists();drawTL();tick();
+function renderAll(){motionSummary();renderBar();renderDefs();renderLog();renderSum();renderLists();drawTL();tick();
   $('winLbl').textContent=fmt(win.in)+' – '+fmt(win.out||dur())+'  ('+((win.out||dur())-win.in).toFixed(1)+'s)'}
 function renderBar(){
   $('bbar').innerHTML='';
@@ -238,14 +278,15 @@ function renderBar(){
 }
 function renderDefs(){
   const t=$('defTbl');
-  t.innerHTML='<tr><th></th><th>Name</th><th>Key</th><th>Type</th><th></th></tr>';
+  t.innerHTML='<tr><th></th><th>Name</th><th>Key</th><th>Type</th><th>Definition (sent to AI)</th><th></th></tr>';
   defs.forEach((d,i)=>{
     const r=t.insertRow();
     r.innerHTML=`<td><input type="color" value="${d.color}"></td><td><input type="text" value="${esc(d.name)}"></td>
     <td><input type="text" value="${esc(d.key)}" maxlength="1" style="width:34px"></td>
     <td><select><option value="event"${d.type==='event'?' selected':''}>Event</option><option value="duration"${d.type==='duration'?' selected':''}>Duration</option></select></td>
-    <td><button class="sm">✕</button></td>`;
-    const [c,n,k,ty,x]=[...r.querySelectorAll('input,select,button')];
+    <td><input type="text" value="${esc(d.definition)}" style="min-width:160px"></td><td><button class="sm">✕</button></td>`;
+    const [c,n,k,ty,df,x]=[...r.querySelectorAll('input,select,button')];
+    df.onchange=()=>{d.definition=df.value;save()};
     c.onchange=()=>{d.color=c.value;save();renderAll()};
     n.onchange=()=>{d.name=n.value;save();renderAll()};
     k.onchange=()=>{d.key=k.value;save();renderAll()};
@@ -253,27 +294,31 @@ function renderDefs(){
     x.onclick=()=>{if(confirm('Remove "'+d.name+'" and its logged entries?')){events=events.filter(e=>e.bid!==d.id);defs.splice(i,1);save();renderAll()}};
   });
 }
-$('bAddDef').onclick=()=>{defs.push({id:'b'+Date.now(),color:COLORS[defs.length%COLORS.length],name:'New behaviour',key:'',type:'event'});save();renderAll()};
+$('bAddDef').onclick=()=>{defs.push({id:'b'+Date.now(),color:COLORS[defs.length%COLORS.length],name:'New behaviour',key:'',type:'event',definition:''});save();renderAll()};
 $('bResetDefs').onclick=()=>{if(confirm('Reset definitions to examples? Existing log entries will be orphaned.')){mkDefs(EXAMPLE);save();renderAll()}};
 
 function renderLog(){
   const t=$('logTbl');
   t.innerHTML='<tr><th>Start</th><th>End</th><th>Behaviour</th><th>Antecedent</th><th>Consequence</th><th>Note</th><th></th></tr>';
   [...events].sort((a,b)=>a.start-b.start).forEach(e=>{
-    const d=def(e.bid),r=t.insertRow();if(e.id===sel)r.className='sel';
+    const d=def(e.bid),r=t.insertRow();r.className=(e.id===sel?'sel ':'')+(!live(e)?'ai':'');
+    const pend=!live(e),aiTag=e.source==='ai'?(pend?`<span class="tag" title="${esc(e.evidence)}">AI ${Math.round((e.conf||0)*100)}%</span>`:'<span class="tag ok">AI ✓</span>'):'';
     r.innerHTML=`<td><a href="#" class="go">${fmt(e.start)}</a></td>
     <td>${d.type==='duration'?(e.end==null?'<i>open</i>':fmt(e.end)):'–'}</td>
-    <td><span class="dot" style="background:${d.color}"></span>${esc(d.name)}</td>
+    <td><span class="dot" style="background:${d.color}"></span>${esc(d.name)} ${aiTag}${pend&&e.evidence?`<div class="hint">${esc(e.evidence)}</div>`:''}</td>
     <td><input type="text" value="${esc(e.ant)}"></td><td><input type="text" value="${esc(e.con)}"></td>
-    <td><input type="text" value="${esc(e.note)}"></td><td><button class="sm">✕</button></td>`;
+    <td><input type="text" value="${esc(e.note)}"></td><td style="white-space:nowrap">${pend?'<button class="sm acc">✓</button> ':''}<button class="sm rej">✕</button></td>`;
     const ins=r.querySelectorAll('input');
     ins[0].onchange=()=>{e.ant=ins[0].value;save();renderLists()};
     ins[1].onchange=()=>{e.con=ins[1].value;save();renderLists()};
     ins[2].onchange=()=>{e.note=ins[2].value;save()};
     r.querySelector('.go').onclick=ev=>{ev.preventDefault();sel=e.id;vid.currentTime=Math.max(0,e.start-2);renderLog()};
-    r.querySelector('button').onclick=()=>{events=events.filter(x=>x!==e);save();renderAll()};
+    const ac=r.querySelector('.acc');if(ac)ac.onclick=()=>{e.status='accepted';save();renderAll()};
+    r.querySelector('.rej').onclick=()=>{events=events.filter(x=>x!==e);save();renderAll()};
   });
 }
+$('bAcceptAll').onclick=()=>{events.forEach(e=>{if(!live(e))e.status='accepted'});save();renderAll()};
+$('bRejectAll').onclick=()=>{events=events.filter(live);save();renderAll()};
 $('bClear').onclick=()=>{if(confirm('Delete all logged entries for this video?')){events=[];save();renderAll()}};
 function renderLists(){
   const u=k=>[...new Set(events.map(e=>e[k]).filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
@@ -292,23 +337,34 @@ $('ivl').onchange=renderSum;
 
 /* timeline */
 function drawTL(){
-  const c=$('tl'),rowH=22,pad=16,n=Math.max(defs.length,1);
-  const w=c.clientWidth||600,dpr=devicePixelRatio||1,h=n*rowH+pad*2;
+  const c=$('tl'),rowH=22,pad=16,MH=motion.length?40:0,n=Math.max(defs.length,1);
+  const w=c.clientWidth||600,dpr=devicePixelRatio||1,h=n*rowH+pad*2+MH;
   c.style.height=h+'px';c.width=w*dpr;c.height=h*dpr;
   const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
   const D=dur()||1,X=t=>t/D*w;
   g.fillStyle='#eef1f5';g.fillRect(X(win.in),0,X((win.out||D))-X(win.in),h);
   g.font='11px system-ui';
   defs.forEach((d,i)=>{
-    const y=pad+i*rowH;g.fillStyle='#0000000d';g.fillRect(0,y+rowH-1,w,1);
+    const y=pad+MH+i*rowH;g.fillStyle='#0000000d';g.fillRect(0,y+rowH-1,w,1);
     g.fillStyle=d.color;
     events.filter(e=>e.bid===d.id).forEach(e=>{
       const end=e.end==null?vid.currentTime:e.end;
-      if(d.type==='duration')g.fillRect(X(e.start),y+4,Math.max(2,X(end)-X(e.start)),rowH-9);
-      else{g.beginPath();g.arc(X(e.start),y+rowH/2,5,0,7);g.fill()}
+      const hol=!live(e);g.strokeStyle=d.color;g.lineWidth=2;
+      if(d.type==='duration'){const rx=X(e.start),rw=Math.max(2,X(end)-X(e.start));hol?(g.setLineDash([4,3]),g.strokeRect(rx,y+4,rw,rowH-9),g.setLineDash([])):g.fillRect(rx,y+4,rw,rowH-9)}
+      else{g.beginPath();g.arc(X(e.start),y+rowH/2,5,0,7);hol?g.stroke():g.fill()}
     });
     g.fillStyle='#6b7685';g.fillText(d.name,4,y+11);
   });
+  if(MH){
+    const top=4,bh=MH-8,thr=+$('motThr').value/100;
+    g.fillStyle='#94a3b8';g.beginPath();g.moveTo(X(motion[0].t),top+bh);
+    motion.forEach(m=>g.lineTo(X(m.t),top+bh*(1-Math.min(1,m.v/motionScale))));
+    g.lineTo(X(motion[motion.length-1].t),top+bh);g.fill();
+    g.fillStyle='#ea580c';
+    motion.forEach(m=>{if(m.v/motionScale>=thr){const x=X(m.t);g.fillRect(x-1,top+bh*(1-Math.min(1,m.v/motionScale)),2.5,bh*Math.min(1,m.v/motionScale))}});
+    g.strokeStyle='#ea580c';g.setLineDash([3,3]);g.lineWidth=1;g.beginPath();g.moveTo(0,top+bh*(1-thr));g.lineTo(w,top+bh*(1-thr));g.stroke();g.setLineDash([]);
+    g.fillStyle='#6b7685';g.fillText('motion energy',4,12);
+  }
   g.fillStyle='#0f172a';g.fillRect(X(vid.currentTime||0)-1,0,2,h);
   g.fillStyle='#6b7685';[0,.25,.5,.75,1].forEach(f=>g.fillText(fmt(D*f),Math.min(w-40,f*w+2),h-3));
 }
@@ -322,9 +378,9 @@ function download(name,text,type){
 const csv=rows=>rows.map(r=>r.map(v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')).join('\r\n');
 const base=()=>(fileName||'video').replace(/\.[^.]+$/,'');
 $('btnExportCsv').onclick=()=>{
-  const rows=[['video','behaviour','type','start_s','end_s','duration_s','antecedent','consequence','note']];
-  [...events].sort((a,b)=>a.start-b.start).forEach(e=>{const d=def(e.bid);
-    rows.push([fileName,d.name,d.type,e.start.toFixed(2),e.end==null?'':e.end.toFixed(2),d.type==='duration'&&e.end!=null?(e.end-e.start).toFixed(2):'',e.ant,e.con,e.note])});
+  const rows=[['video','behaviour','type','start_s','end_s','duration_s','antecedent','consequence','note','source']];
+  events.filter(live).sort((a,b)=>a.start-b.start).forEach(e=>{const d=def(e.bid);
+    rows.push([fileName,d.name,d.type,e.start.toFixed(2),e.end==null?'':e.end.toFixed(2),d.type==='duration'&&e.end!=null?(e.end-e.start).toFixed(2):'',e.ant,e.con,e.note,e.source==='ai'?'ai-accepted':'manual'])});
   download(base()+'-log.csv',csv(rows),'text/csv');
 };
 $('btnExportSum').onclick=()=>{
@@ -336,10 +392,143 @@ $('btnExportSum').onclick=()=>{
 $('btnSaveJson').onclick=()=>download(base()+'-session.json',JSON.stringify({fileName,defs,events,win},null,2),'application/json');
 $('btnLoadJson').onclick=()=>$('fileJson').click();
 $('fileJson').onchange=async e=>{
-  try{const o=JSON.parse(await e.target.files[0].text());defs=o.defs;events=o.events;win=o.win;nid=events.reduce((m,x)=>Math.max(m,x.id),0)+1;save();renderAll()}
+  try{const o=JSON.parse(await e.target.files[0].text());defs=o.defs;events=o.events;win=o.win;fixDefs();fixEvents();nid=events.reduce((m,x)=>Math.max(m,x.id),0)+1;save();renderAll()}
   catch{alert('Could not read that session file.')}
   e.target.value='';
 };
+
+/* ---------- on-device motion energy ---------- */
+let motion=[],motionScale=1,motionRun=0;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function mkOffscreen(){const v=document.createElement('video');v.muted=true;v.preload='auto';v.playsInline=true;v.src=vid.src;return v}
+function whenMeta(v){return new Promise((res,rej)=>{if(v.readyState>=1)return res();v.onloadedmetadata=()=>res();v.onerror=()=>rej(new Error('video error'))})}
+async function seekV(v,t){await new Promise(res=>{const done=()=>{v.removeEventListener('seeked',done);res()};v.addEventListener('seeked',done);v.currentTime=t;setTimeout(done,2500)})}
+async function realDuration(v){
+  await whenMeta(v);
+  if(isFinite(v.duration))return v.duration;
+  await seekV(v,1e6);const d=v.currentTime;await seekV(v,0);return d; // MediaRecorder WebM reports Infinity
+}
+async function runMotion(){
+  if(!vid.src)return;
+  const my=++motionRun,st=$('motionStat');
+  const v=mkOffscreen();let D;
+  try{D=await realDuration(v)}catch{st.textContent='Motion energy: could not read this video';return}
+  const W=64,H=48,cv=document.createElement('canvas');cv.width=W;cv.height=H;
+  const g=cv.getContext('2d',{willReadFrequently:true}),step=0.2,out=[];let prev=null;
+  for(let t=0;t<=D;t+=step){
+    if(my!==motionRun)return; // superseded by a newer run
+    await seekV(v,t);g.drawImage(v,0,0,W,H);
+    const px=g.getImageData(0,0,W,H).data,gray=new Float32Array(W*H);
+    for(let i=0;i<gray.length;i++)gray[i]=px[i*4]*.299+px[i*4+1]*.587+px[i*4+2]*.114;
+    if(prev){let sum=0;for(let i=0;i<gray.length;i++)sum+=Math.abs(gray[i]-prev[i]);out.push({t,v:sum/gray.length/255})}
+    prev=gray;
+    if(out.length%10===0){st.textContent='Motion energy: analysing '+Math.round(t/D*100)+'%';await sleep(0)}
+  }
+  motion=out;
+  const sorted=out.map(m=>m.v).sort((a,b)=>a-b);
+  motionScale=Math.max(sorted[Math.floor(sorted.length*.95)]||0,1e-4);
+  v.removeAttribute('src');v.load();
+  motionSummary();drawTL();
+}
+function motionSummary(){
+  if(!motion.length)return;
+  const a=win.in,b=win.out||dur(),thr=+$('motThr').value/100,m=motion.filter(x=>x.t>=a&&x.t<=b);
+  if(!m.length)return;
+  let bursts=0,inB=false;
+  m.forEach(x=>{const hi=x.v/motionScale>=thr;if(hi&&!inB)bursts++;inB=hi});
+  const pct=m.filter(x=>x.v/motionScale>=thr).length/m.length*100;
+  $('motionStat').textContent='Motion energy (window): '+bursts+' burst'+(bursts===1?'':'s')+' above threshold, '+pct.toFixed(0)+'% of time high';
+}
+$('motThr').oninput=()=>{motionSummary();drawTL()};
+$('bMotion').onclick=runMotion;
+vid.addEventListener('loadedmetadata',()=>{motion=[];runMotion()});
+
+/* ---------- AI suggestions ---------- */
+let aiOK=false,aiFrames=[],aiCancel=false;
+async function aiProbe(){
+  const el=$('aiStatus');
+  try{
+    const r=await fetch('/api/status');const j=await r.json();aiOK=!!j.ok;
+    el.innerHTML=j.mock?'Connected to local server in <b>MOCK mode</b> (canned suggestions, nothing is sent to Claude).':'Connected to local server (model <b>'+esc(j.model)+'</b>).';
+  }catch{aiOK=false;el.innerHTML='AI suggestions are off. Run <code>node server.mjs</code> in this folder and open <code>http://127.0.0.1:5177</code> instead of this file. Motion analysis works without it.'}
+  $('bPrep').disabled=!aiOK;
+}
+async function extractFrames(){
+  const v=mkOffscreen(),D=await realDuration(v),a=win.in,b=Math.min(win.out||D,D),ivl=+$('aiIvl').value;
+  const cv=document.createElement('canvas'),g=cv.getContext('2d'),out=[];
+  for(let t=a;t<=b+1e-6;t+=ivl){
+    if(aiCancel)return null;
+    await seekV(v,Math.min(t,D));
+    const sc=Math.min(1,512/(v.videoWidth||512));cv.width=Math.max(1,Math.round((v.videoWidth||512)*sc));cv.height=Math.max(1,Math.round((v.videoHeight||384)*sc));
+    g.drawImage(v,0,0,cv.width,cv.height);
+    const url=cv.toDataURL('image/jpeg',0.7);out.push({t:+t.toFixed(3),url,data:url.split(',')[1]});
+    $('aiProg').value=(t-a)/Math.max(b-a,.001);
+  }
+  v.removeAttribute('src');v.load();return out;
+}
+$('bPrep').onclick=async()=>{
+  $('aiMsg').textContent='';aiCancel=false;$('aiConsent').checked=false;$('bSend').disabled=true;
+  const len=(win.out||dur())-win.in;
+  if(len>180&&!confirm('The analysis window is '+Math.round(len)+' s. Long windows mean many frames sent. Continue? (Use "Set start/end" to narrow it.)'))return;
+  $('aiPrep').hidden=false;$('aiProg').hidden=false;$('aiProg').max=1;$('aiPrepInfo').textContent='Extracting frames…';$('aiStrip').innerHTML='';
+  aiFrames=await extractFrames()||[];$('aiProg').hidden=true;
+  if(!aiFrames.length){$('aiPrep').hidden=true;return}
+  $('aiPrepInfo').textContent=aiFrames.length+' frames, one every '+$('aiIvl').value+' s, from '+fmt(win.in)+' to '+fmt(win.out||dur())+'. Review them below before sending.';
+  $('aiStrip').innerHTML=aiFrames.map(f=>'<figure><img src="'+f.url+'">'+f.t.toFixed(1)+'s</figure>').join('');
+  $('bSend').disabled=!$('aiConsent').checked;
+};
+$('aiConsent').onchange=()=>{$('bSend').disabled=!$('aiConsent').checked||!aiFrames.length};
+$('bAiCancel').onclick=()=>{aiCancel=true;aiFrames=[];$('aiPrep').hidden=true;$('aiConsent').checked=false;$('aiProg').hidden=true};
+
+const CHUNK=20,OVERLAP=2;
+async function sendChunk(frames){
+  const r=await fetch('/api/analyse',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({frames:frames.map(f=>({t:f.t,data:f.data})),defs:defs.map(d=>({name:d.name,type:d.type,definition:d.definition||''})),context:$('aiCtx').value})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+  return j.observations||[];
+}
+function cleanObs(obs,t0,t1){
+  const out=[];
+  (Array.isArray(obs)?obs:[]).forEach(o=>{
+    const d=defs.find(x=>x.name===o.behaviour);if(!d)return;                 // must be a current behaviour
+    let s0=+o.start,e0=+o.end;if(!isFinite(s0)||!isFinite(e0))return;
+    s0=Math.max(t0,Math.min(t1,s0));e0=Math.max(t0,Math.min(t1,e0));
+    if(e0<s0)return;
+    if(d.type==='event')e0=s0;
+    out.push({bid:d.id,start:+s0.toFixed(2),end:+e0.toFixed(2),conf:Math.max(0,Math.min(1,+o.confidence||0)),
+      evidence:String(o.evidence||'').slice(0,200),ant:String(o.antecedent||'').slice(0,200),con:String(o.consequence||'').slice(0,200)});
+  });
+  return out;
+}
+function addSuggestions(list){
+  let added=0;
+  list.forEach(o=>{
+    const dup=events.find(e=>e.bid===o.bid&&Math.abs(e.start-o.start)<=1.5&&(def(o.bid).type==='event'||Math.abs((e.end==null?e.start:e.end)-o.end)<=1.5));
+    if(dup)return; // same behaviour already logged/suggested nearby (overlapping chunks or manual coding)
+    events.push({id:nid++,source:'ai',status:'suggested',bid:o.bid,start:o.start,end:o.end,conf:o.conf,evidence:o.evidence,ant:o.ant,con:o.con,note:''});added++;
+  });
+  return added;
+}
+$('bSend').onclick=async()=>{
+  if(!$('aiConsent').checked||!aiFrames.length)return;
+  const frames=aiFrames;aiFrames=[];$('aiConsent').checked=false;$('bSend').disabled=true;aiCancel=false; // consent is per run
+  const t0=frames[0].t,t1=frames[frames.length-1].t,chunks=[];
+  for(let i=0;i<frames.length;i+=CHUNK-OVERLAP){chunks.push(frames.slice(i,i+CHUNK));if(i+CHUNK>=frames.length)break}
+  const P=$('aiProg');P.hidden=false;P.max=chunks.length;P.value=0;
+  let added=0,failed=[];
+  for(let i=0;i<chunks.length;i++){
+    if(aiCancel){failed.push('cancelled');break}
+    $('aiMsg').textContent='Analysing chunk '+(i+1)+' of '+chunks.length+'…';
+    try{added+=addSuggestions(cleanObs(await sendChunk(chunks[i]),t0,t1))}
+    catch(e){failed.push('chunk '+(i+1)+': '+e.message)}
+    P.value=i+1;save();renderAll();
+  }
+  P.hidden=true;$('aiPrep').hidden=true;
+  $('aiMsg').textContent=added+' suggestion'+(added===1?'':'s')+' added to the log for review.'+(failed.length?' Problems: '+failed.join('; '):'');
+};
+aiProbe();
+
 renderAll();
 </script>
 </body>
