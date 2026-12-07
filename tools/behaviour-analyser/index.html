@@ -103,15 +103,15 @@ progress{width:160px}
     <div class="row">
       <label>Frame every <select id="aiIvl"><option value="0.5">0.5 s</option><option value="1" selected>1 s</option><option value="2">2 s</option></select></label>
       <label>Extra context <input type="text" id="aiCtx" size="26" maxlength="300" placeholder="optional, e.g. 'classroom, 2 people'"></label>
-      <button id="bPrep" disabled>1. Prepare frames</button>
+      <button id="bPrep" disabled>Prepare frames</button>
+      <label><input type="checkbox" id="aiAuto" checked> Prepare automatically when a video loads</label>
     </div>
     <div id="aiPrep" hidden>
       <div class="hint" id="aiPrepInfo"></div>
       <div class="strip" id="aiStrip"></div>
       <div class="warn">These exact frames will be sent to Claude (an external service). Only send footage you have consent to use this way, or that is de-identified. Frames are shrunk but <b>not</b> blurred.</div>
       <div class="row">
-        <label><input type="checkbox" id="aiConsent"> I confirm this footage is consented or de-identified</label>
-        <button id="bSend" class="pri" disabled>2. Send to Claude</button>
+        <button id="bSend" class="pri" disabled>I confirm this footage is consented or de-identified: send to Claude</button>
         <button id="bAiCancel">Cancel</button>
         <progress id="aiProg" value="0" max="1" hidden></progress>
       </div>
@@ -441,7 +441,9 @@ function motionSummary(){
 }
 $('motThr').oninput=()=>{motionSummary();drawTL()};
 $('bMotion').onclick=runMotion;
-vid.addEventListener('loadedmetadata',()=>{motion=[];runMotion()});
+vid.addEventListener('loadedmetadata',()=>{motion=[];runMotion().then(()=>{if(aiOK&&$('aiAuto').checked&&!$('player').hidden)prepFrames(true)})});
+$('aiAuto').checked=LS.get('ba:auto')!=='0';
+$('aiAuto').onchange=()=>LS.set('ba:auto',$('aiAuto').checked?'1':'0');
 
 /* ---------- AI suggestions ---------- */
 let aiOK=false,aiFrames=[],aiCancel=false;
@@ -466,19 +468,22 @@ async function extractFrames(){
   }
   v.removeAttribute('src');v.load();return out;
 }
-$('bPrep').onclick=async()=>{
-  $('aiMsg').textContent='';aiCancel=false;$('aiConsent').checked=false;$('bSend').disabled=true;
+$('bPrep').onclick=()=>{
+  prepFrames(false)};
+async function prepFrames(auto){
+  $('aiMsg').textContent='';aiCancel=false;$('bSend').disabled=true;
   const len=(win.out||dur())-win.in;
+  if(len>180&&auto){$('aiMsg').textContent='Window is '+Math.round(len)+' s, so frames were not prepared automatically. Use Set start/end to pick a shorter window, then press Prepare frames.';return}
   if(len>180&&!confirm('The analysis window is '+Math.round(len)+' s. Long windows mean many frames sent. Continue? (Use "Set start/end" to narrow it.)'))return;
   $('aiPrep').hidden=false;$('aiProg').hidden=false;$('aiProg').max=1;$('aiPrepInfo').textContent='Extracting frames…';$('aiStrip').innerHTML='';
   aiFrames=await extractFrames()||[];$('aiProg').hidden=true;
   if(!aiFrames.length){$('aiPrep').hidden=true;return}
   $('aiPrepInfo').textContent=aiFrames.length+' frames, one every '+$('aiIvl').value+' s, from '+fmt(win.in)+' to '+fmt(win.out||dur())+'. Review them below before sending.';
   $('aiStrip').innerHTML=aiFrames.map(f=>'<figure><img src="'+f.url+'">'+f.t.toFixed(1)+'s</figure>').join('');
-  $('bSend').disabled=!$('aiConsent').checked;
-};
-$('aiConsent').onchange=()=>{$('bSend').disabled=!$('aiConsent').checked||!aiFrames.length};
-$('bAiCancel').onclick=()=>{aiCancel=true;aiFrames=[];$('aiPrep').hidden=true;$('aiConsent').checked=false;$('aiProg').hidden=true};
+  $('bSend').disabled=false;
+  $('aiMsg').textContent='Frames are ready. Check the thumbnails, then confirm to send.';
+}
+$('bAiCancel').onclick=()=>{aiCancel=true;aiFrames=[];$('aiPrep').hidden=true;$('aiProg').hidden=true;$('bSend').disabled=true};
 
 const CHUNK=20,OVERLAP=2;
 async function sendChunk(frames){
@@ -511,8 +516,8 @@ function addSuggestions(list){
   return added;
 }
 $('bSend').onclick=async()=>{
-  if(!$('aiConsent').checked||!aiFrames.length)return;
-  const frames=aiFrames;aiFrames=[];$('aiConsent').checked=false;$('bSend').disabled=true;aiCancel=false; // consent is per run
+  if(!aiFrames.length)return;
+  const frames=aiFrames;aiFrames=[];$('bSend').disabled=true;aiCancel=false; // each send needs its own click, so consent is per run
   const t0=frames[0].t,t1=frames[frames.length-1].t,chunks=[];
   for(let i=0;i<frames.length;i+=CHUNK-OVERLAP){chunks.push(frames.slice(i,i+CHUNK));if(i+CHUNK>=frames.length)break}
   const P=$('aiProg');P.hidden=false;P.max=chunks.length;P.value=0;
