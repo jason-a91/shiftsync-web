@@ -34,6 +34,22 @@ of the browser. Set `BA_MODEL` to use a different model (default `claude-opus-5-
 Write a clear operational definition for each behaviour (Behaviour definitions panel). It is sent with every
 request and is the biggest factor in suggestion quality.
 
+## Charts and downloads
+
+- **Charts card:** count per behaviour, time spent (% of window), behaviour by interval (with motion and
+  audio rows for comparison), and antecedents/consequences coloured by behaviour. They cover the analysis
+  window and count only manual and accepted entries.
+- **Downloads:** every chart has a PNG button (2x resolution), the timeline has its own PNG button, and
+  **Download report** saves one HTML file with the summary table, all charts and the log. Reports contain no
+  video or frames, and pending AI suggestions are never included.
+
+## Built-in behaviours
+
+Verbal and physical aggression, self-injury, property destruction, elopement, crying/distress, on-task
+engagement, floor dropping (key 8), jumping (key 9) and pacing (key 0). Older saved setups gain the last
+three once, without changing anything else. Replace the written definitions with your own. Brief behaviours
+such as jumping can fall between frames at the default 1 s interval; use 0.5 s for these.
+
 ## Audio (loudness and speech)
 
 - **Loudness row:** the page decodes the audio track in the browser and draws loudness over time. Red marks

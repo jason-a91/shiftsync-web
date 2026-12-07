@@ -131,11 +131,17 @@ progress{width:160px}
       <span class="hint" id="audioStat">Audio: not analysed yet</span>
       <label class="hint">Burst threshold <input type="range" id="motThr" min="10" max="95" value="50" style="vertical-align:middle"></label>
       <button class="sm" id="bMotion">Re-run motion analysis</button>
+      <button class="sm" id="bTlPng">Download timeline (PNG)</button>
     </div>
     <div class="hint">Motion energy is the amount of change between frames, computed on this computer. Camera movement, people walking through and lighting changes also count as motion, so read it alongside the video. The audio row shows loudness only (red = at least 12 dB above the clip's typical level); loud is not the same as aggressive.</div>
   </div>
+  <div class="card">
+    <h2>Charts <span class="hint">(accepted entries in the analysis window)</span></h2>
+    <div class="row" style="margin-top:0"><button class="pri" id="bReport">Download report (HTML, all charts and tables)</button>
+      <span class="hint">Each chart also has its own PNG button. Reports contain no video or frames.</span></div>
+    <div id="chartBox" style="margin-top:10px"></div>
+  </div>
 </section>
-
 <section>
   <div class="card">
     <h2>Summary (analysis window)</h2>
@@ -159,7 +165,7 @@ progress{width:160px}
 <script>
 const $=id=>document.getElementById(id);
 const vid=$('vid');
-const COLORS=['#2563eb','#dc2626','#16a34a','#d97706','#7c3aed','#0891b2','#be185d','#65a30d'];
+const COLORS=['#2563eb','#dc2626','#16a34a','#d97706','#7c3aed','#0891b2','#be185d','#65a30d','#1e3a8a','#92400e','#c026d3','#475569'];
 const EXAMPLE=[
  {name:'Verbal aggression',key:'1',type:'event',definition:'Shouting, swearing or threatening words directed at a person.'},
  {name:'Physical aggression',key:'2',type:'event',definition:'Hitting, kicking, pushing, biting or throwing something at another person.'},
@@ -168,6 +174,9 @@ const EXAMPLE=[
  {name:'Elopement',key:'5',type:'duration',definition:'Leaving the designated area without permission.'},
  {name:'Crying / distress',key:'6',type:'duration',definition:'Crying, screaming or visible distress.'},
  {name:'On-task engagement',key:'7',type:'duration',definition:'Looking at and working on the assigned activity.'},
+ {name:'Floor dropping',key:'8',type:'duration',definition:'Lowering the whole body to sit, kneel or lie on the floor, other than when the activity calls for it. Lasts from when the body reaches the floor until the person gets up.'},
+ {name:'Jumping',key:'9',type:'event',definition:'Both feet leaving the ground, on the spot or while moving, other than as part of a planned activity. Count each jump or each run of jumps as one instance.'},
+ {name:'Pacing',key:'0',type:'duration',definition:'Walking back and forth repeatedly over the same short path or area, without a task-related purpose.'},
 ];
 let defs=[],events=[],win={in:0,out:0},fileKey='',fileName='',nid=1,sel=null,curFile=null;
 
@@ -184,11 +193,20 @@ const dur=()=>vid.duration||0;
 
 /* ---------- persistence ---------- */
 const LS={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
-function save(){if(!fileKey)return;LS.set('ba:'+fileKey,JSON.stringify({defs,events,win}));LS.set('ba:defs',JSON.stringify(defs))}
+function save(){if(!fileKey)return;LS.set('ba:'+fileKey,JSON.stringify({v:2,defs,events,win}));LS.set('ba:defs',JSON.stringify(defs));LS.set('ba:defsV','2')}
+// Setups saved before version 2 lack the newer example behaviours; add them once, never overwriting existing ones.
+const NEW_V2=['Floor dropping','Jumping','Pacing'];
+function mergeV2(){
+  NEW_V2.forEach(n=>{
+    if(defs.some(d=>d.name===n))return;
+    const ex=EXAMPLE.find(e=>e.name===n);if(!ex)return;
+    defs.push({id:'b'+Date.now()+Math.random().toString(36).slice(2,6),color:COLORS[defs.length%COLORS.length],...ex,key:defs.some(d=>d.key===ex.key)?'':ex.key});
+  });
+}
 function loadSaved(){
-  const d=LS.get('ba:defs');if(d)try{defs=JSON.parse(d)}catch{}
+  const d=LS.get('ba:defs');if(d)try{defs=JSON.parse(d);if(LS.get('ba:defsV')!=='2')mergeV2()}catch{}
   const s=LS.get('ba:'+fileKey);
-  if(s)try{const o=JSON.parse(s);defs=o.defs;events=o.events;win=o.win}catch{}
+  if(s)try{const o=JSON.parse(s);defs=o.defs;events=o.events;win=o.win;if((o.v||1)<2)mergeV2()}catch{}
   fixDefs();fixEvents();nid=events.reduce((m,e)=>Math.max(m,e.id),0)+1;
 }
 
@@ -269,7 +287,7 @@ function summary(){
 }
 
 /* ---------- rendering ---------- */
-function renderAll(){motionSummary();audioSummary();renderSpeech();renderBar();renderDefs();renderLog();renderSum();renderLists();drawTL();tick();
+function renderAll(){renderCharts();motionSummary();audioSummary();renderSpeech();renderBar();renderDefs();renderLog();renderSum();renderLists();drawTL();tick();
   $('winLbl').textContent=fmt(win.in)+' – '+fmt(win.out||dur())+'  ('+((win.out||dur())-win.in).toFixed(1)+'s)'}
 function renderBar(){
   $('bbar').innerHTML='';
@@ -337,21 +355,21 @@ function renderSum(){
     <td>${dd?f(s.total):'–'}</td><td>${dd?f(s.pctTime):'–'}</td><td>${f(s.mean)}</td><td>${s.latency==null?'–':fmt(s.latency)}</td><td>${f(s.pctIvl,0)}%</td>`;
   });
 }
-$('ivl').onchange=renderSum;
+$('ivl').onchange=()=>{renderSum();renderCharts()};
 
 /* timeline */
-function drawTL(){
-  const c=$('tl'),rowH=22,pad=16,MH=motion.length?40:0,AH=audio.length?36:0,n=Math.max(defs.length,1);
-  const w=c.clientWidth||600,dpr=devicePixelRatio||1,h=n*rowH+pad*2+MH+AH;
-  c.style.height=h+'px';c.width=w*dpr;c.height=h*dpr;
-  const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+function drawTL(c=$('tl'),ex=false){
+  const rowH=22,pad=16,MH=motion.length?40:0,AH=audio.length?36:0,n=Math.max(defs.length,1);
+  const w=ex?1600:(c.clientWidth||600),dpr=ex?2:(devicePixelRatio||1),h=n*rowH+pad*2+MH+AH;
+  if(!ex)c.style.height=h+'px';c.width=w*dpr;c.height=h*dpr;
+  const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);if(ex){g.fillStyle='#fff';g.fillRect(0,0,w,h)}
   const D=dur()||1,X=t=>t/D*w;
   g.fillStyle='#eef1f5';g.fillRect(X(win.in),0,X((win.out||D))-X(win.in),h);
   g.font='11px system-ui';
   defs.forEach((d,i)=>{
     const y=pad+MH+AH+i*rowH;g.fillStyle='#0000000d';g.fillRect(0,y+rowH-1,w,1);
     g.fillStyle=d.color;
-    events.filter(e=>e.bid===d.id).forEach(e=>{
+    events.filter(e=>e.bid===d.id&&(!ex||live(e))).forEach(e=>{
       const end=e.end==null?vid.currentTime:e.end;
       const hol=!live(e);g.strokeStyle=d.color;g.lineWidth=2;
       if(d.type==='duration'){const rx=X(e.start),rw=Math.max(2,X(end)-X(e.start));hol?(g.setLineDash([4,3]),g.strokeRect(rx,y+4,rw,rowH-9),g.setLineDash([])):g.fillRect(rx,y+4,rw,rowH-9)}
@@ -374,11 +392,11 @@ function drawTL(){
     audio.forEach(a=>{const lv=Math.max(0,Math.min(1,(a.db+60)/60));g.fillStyle=a.db>=audioInfo.typical+12?'#be123c':'#0d9488';g.fillRect(X(a.t),top+bh*(1-lv),bw,bh*lv)});
     g.fillStyle='#6b7685';g.fillText('audio loudness',4,MH+12);
   }
-  g.fillStyle='#0f172a';g.fillRect(X(vid.currentTime||0)-1,0,2,h);
+  if(!ex){g.fillStyle='#0f172a';g.fillRect(X(vid.currentTime||0)-1,0,2,h)}
   g.fillStyle='#6b7685';[0,.25,.5,.75,1].forEach(f=>g.fillText(fmt(D*f),Math.min(w-40,f*w+2),h-3));
 }
 $('tl').onclick=e=>{const r=e.target.getBoundingClientRect();vid.currentTime=(e.clientX-r.left)/r.width*dur()};
-addEventListener('resize',drawTL);
+addEventListener('resize',()=>{drawTL();renderCharts()});
 
 /* ---------- export / import ---------- */
 function download(name,text,type){
@@ -516,6 +534,118 @@ function renderSpeech(){
 function updateSend(){$('bSend').disabled=!aiFrames.length||speechState==='pending'}
 $('aiTrans').checked=LS.get('ba:trans')!=='0';
 $('aiTrans').onchange=()=>{LS.set('ba:trans',$('aiTrans').checked?'1':'0');if($('aiTrans').checked&&pcm16&&aiOK&&speechState!=='pending'&&speechState!=='done')runTranscribe(audioRun)};
+
+/* ---------- charts + downloads ---------- */
+const LBL=150,trunc=(t,n)=>t.length>n?t.slice(0,n-1)+'…':t;
+const winLabel=()=>(fileName||'video')+' · '+fmt(win.in)+' to '+fmt(win.out||dur());
+function fitCanvas(c,ex,wEx,h){
+  const w=ex?wEx:(c.clientWidth||600),dpr=ex?2:(devicePixelRatio||1);
+  c.width=w*dpr;c.height=h*dpr;if(!ex)c.style.height=h+'px';
+  const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#fff';g.fillRect(0,0,w,h);g.textAlign='left';g.font='12px system-ui,sans-serif';
+  return {g,w,h};
+}
+function chTitle(g,t,sub){g.textAlign='left';g.fillStyle='#1c2430';g.font='600 14px system-ui,sans-serif';g.fillText(t,10,20);g.fillStyle='#6b7685';g.font='11px system-ui,sans-serif';if(sub)g.fillText(sub,10,36);g.font='12px system-ui,sans-serif'}
+function rowLabel(g,t,y){g.fillStyle='#1c2430';g.textAlign='right';g.fillText(trunc(t,24),LBL-8,y+13);g.textAlign='left'}
+
+function chartCounts(c,ex){
+  const S=summary(),{g,w}=fitCanvas(c,ex,1000,56+S.length*24);
+  chTitle(g,'Count per behaviour',winLabel());
+  const mx=Math.max(1,...S.map(s=>s.count)),bw=w-LBL-130;
+  S.forEach((s,i)=>{const y=48+i*24,ww=bw*s.count/mx;rowLabel(g,s.d.name,y);g.fillStyle=s.d.color;g.fillRect(LBL,y,ww,16);g.fillStyle='#1c2430';g.fillText(s.count+'  ('+s.rate.toFixed(1)+'/min)',LBL+ww+6,y+13)});
+}
+function chartTime(c,ex){
+  const S=summary().filter(s=>s.d.type==='duration'),{g,w}=fitCanvas(c,ex,1000,56+Math.max(S.length,1)*24);
+  chTitle(g,'Time spent in duration behaviours (% of window)',winLabel());
+  if(!S.length){g.fillStyle='#6b7685';g.fillText('No duration behaviours defined.',10,56);return}
+  const bw=w-LBL-140;
+  S.forEach((s,i)=>{const y=48+i*24;rowLabel(g,s.d.name,y);g.fillStyle='#eef1f5';g.fillRect(LBL,y,bw,16);g.fillStyle=s.d.color;g.fillRect(LBL,y,bw*Math.min(100,s.pctTime)/100,16);g.fillStyle='#1c2430';g.fillText(s.pctTime.toFixed(1)+'%  ('+s.total.toFixed(1)+' s)',LBL+bw+6,y+13)});
+}
+function chartHeat(c,ex){
+  const a=win.in,b=win.out||dur(),L=Math.max(b-a,.001),iv=Math.max(1,+$('ivl').value||10),nI=Math.max(1,Math.ceil(L/iv));
+  const rows=[];if(motion.length)rows.push({name:'Motion energy',kind:'m'});if(audio.length)rows.push({name:'Audio loudness',kind:'a'});defs.forEach(d=>rows.push({name:d.name,kind:'b',d}));
+  const {g,w,h}=fitCanvas(c,ex,1000,76+rows.length*22),cw=(w-LBL-14)/nI;
+  chTitle(g,'Behaviour by '+iv+' s interval',winLabel()+' · darker = more instances; motion and audio shown for comparison');
+  const ev=clipped();
+  rows.forEach((r,ri)=>{
+    const y=48+ri*22;rowLabel(g,r.name,y);
+    for(let i=0;i<nI;i++){
+      const t0=a+i*iv,t1=Math.min(b,t0+iv);let al=0,col='#334155';
+      if(r.kind==='m'){const m=motion.filter(x=>x.t>=t0&&x.t<t1);if(m.length)al=Math.min(1,m.reduce((s,x)=>s+x.v,0)/m.length/motionScale);col='#64748b'}
+      else if(r.kind==='a'){const m=audio.filter(x=>x.t>=t0&&x.t<t1);if(m.length)al=Math.max(0,Math.min(1,(m.reduce((s,x)=>s+x.db,0)/m.length+60)/60));col='#0d9488'}
+      else{const k=ev.filter(e=>e.bid===r.d.id&&e.s<t1&&e.f>=t0).length;al=k?Math.min(1,.3+.7*k/3):0;col=r.d.color}
+      g.fillStyle='#eef1f5';g.fillRect(LBL+i*cw,y,Math.max(1,cw-1),18);
+      if(al>0){g.globalAlpha=Math.max(.15,al);g.fillStyle=col;g.fillRect(LBL+i*cw,y,Math.max(1,cw-1),18);g.globalAlpha=1}
+    }
+  });
+  g.fillStyle='#6b7685';g.font='10px system-ui,sans-serif';
+  const step=Math.max(1,Math.ceil(nI/12));for(let i=0;i<nI;i+=step)g.fillText(fmt(a+i*iv),LBL+i*cw,h-8);
+}
+function chartABC(c,ex){
+  const ev=clipped(),keys=['ant','con'],ttl=['Antecedents (before the behaviour)','Consequences (after the behaviour)'];
+  const tally=k=>{const m=new Map();ev.forEach(e=>{const t=(e[k]||'').trim();if(!t)return;const key=t.toLowerCase(),o=m.get(key)||{label:t,n:0,by:{}};o.n++;o.by[e.bid]=(o.by[e.bid]||0)+1;m.set(key,o)});return [...m.values()].sort((x,y)=>y.n-x.n).slice(0,8)};
+  const T=keys.map(tally),rows=Math.max(1,...T.map(t=>t.length)),used=[...new Set(ev.filter(e=>e.ant||e.con).map(e=>e.bid))];
+  const {g,w,h}=fitCanvas(c,ex,1000,96+rows*24);
+  chTitle(g,'Antecedents and consequences (ABC)',winLabel()+' · bars coloured by behaviour');
+  if(!T[0].length&&!T[1].length){g.fillStyle='#6b7685';g.fillText('No antecedent or consequence text has been logged yet.',10,60);return}
+  const half=w/2;
+  T.forEach((list,pi)=>{
+    const x0=pi*half+10,lw=Math.min(160,half*.4),bw=half-lw-70,mx=Math.max(1,...list.map(o=>o.n));
+    g.fillStyle='#1c2430';g.font='600 12px system-ui,sans-serif';g.fillText(ttl[pi],x0,58);g.font='12px system-ui,sans-serif';
+    if(!list.length){g.fillStyle='#6b7685';g.fillText('None logged',x0,82);return}
+    list.forEach((o,i)=>{
+      const y=68+i*24;g.fillStyle='#1c2430';g.textAlign='right';g.fillText(trunc(o.label,26),x0+lw-6,y+13);g.textAlign='left';
+      let x=x0+lw;Object.entries(o.by).forEach(([bid,k])=>{const ww=bw*k/mx;g.fillStyle=def(bid).color;g.fillRect(x,y,ww,16);x+=ww});
+      g.fillStyle='#1c2430';g.fillText(String(o.n),x+6,y+13);
+    });
+  });
+  let lx=10;g.font='11px system-ui,sans-serif';
+  used.forEach(bid=>{const d=def(bid);g.fillStyle=d.color;g.fillRect(lx,h-22,10,10);g.fillStyle='#1c2430';g.fillText(d.name,lx+14,h-13);lx+=24+g.measureText(d.name).width});
+}
+const CHARTS=[
+  {id:'chCounts',key:'counts',name:'Count per behaviour',draw:chartCounts},
+  {id:'chTime',key:'time',name:'Time spent',draw:chartTime},
+  {id:'chHeat',key:'by-interval',name:'Behaviour by interval',draw:chartHeat},
+  {id:'chAbc',key:'abc',name:'Antecedents and consequences',draw:chartABC},
+];
+function dl(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+const pngOf=c=>new Promise(r=>c.toBlob(r,'image/png'));
+function framed(src,t,sub){ // add a title above and a behaviour legend below an exported timeline
+  const hh=44,lh=30,o=document.createElement('canvas');o.width=src.width;o.height=src.height+(hh+lh)*2;
+  const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);
+  g.setTransform(1,0,0,1,0,0);g.drawImage(src,0,hh*2);
+  g.setTransform(2,0,0,2,0,0);chTitle(g,t,sub);
+  let lx=10;const ly=hh+src.height/2+8;g.font='11px system-ui,sans-serif';
+  defs.forEach(d=>{g.fillStyle=d.color;g.fillRect(lx,ly,10,10);g.fillStyle='#1c2430';g.fillText(d.name+(d.type==='duration'?' (bar)':' (dot)'),lx+14,ly+9);lx+=30+g.measureText(d.name).width+(d.type==='duration'?36:30)});
+  return o;
+}
+function timelineCanvas(){const t=document.createElement('canvas');drawTL(t,true);return framed(t,'Behaviour timeline',winLabel()+' · grey shading = analysis window');}
+function buildChartBox(){
+  const box=$('chartBox');
+  CHARTS.forEach(ch=>{
+    const d=document.createElement('div');d.style.marginBottom='14px';
+    d.innerHTML='<canvas id="'+ch.id+'"></canvas><div class="row"><button class="sm">Download PNG</button></div>';
+    box.appendChild(d);
+    d.querySelector('button').onclick=async()=>{const c=document.createElement('canvas');ch.draw(c,true);dl(base()+'-'+ch.key+'.png',await pngOf(c))};
+  });
+}
+function renderCharts(){CHARTS.forEach(ch=>{const c=$(ch.id);if(c)ch.draw(c,false)})}
+$('bTlPng').onclick=async()=>dl(base()+'-timeline.png',await pngOf(timelineCanvas()));
+function buildReport(){
+  const imgs=[['Timeline',timelineCanvas().toDataURL('image/png')]];
+  CHARTS.forEach(ch=>{const c=document.createElement('canvas');ch.draw(c,true);imgs.push([ch.name,c.toDataURL('image/png')])});
+  const f=(v,n=1)=>v==null?'–':v.toFixed(n),S=summary();
+  const sumRows=S.map(s=>'<tr><td>'+esc(s.d.name)+'</td><td>'+s.count+'</td><td>'+f(s.rate)+'</td><td>'+(s.d.type==='duration'?f(s.total):'–')+'</td><td>'+(s.d.type==='duration'?f(s.pctTime):'–')+'</td><td>'+f(s.mean)+'</td><td>'+(s.latency==null?'–':fmt(s.latency))+'</td><td>'+f(s.pctIvl,0)+'%</td></tr>').join('');
+  const live2=events.filter(live).sort((a,b)=>a.start-b.start),aiN=live2.filter(e=>e.source==='ai').length;
+  const logRows=live2.map(e=>{const d=def(e.bid);return '<tr><td>'+fmt(e.start)+'</td><td>'+(d.type==='duration'&&e.end!=null?fmt(e.end):'–')+'</td><td>'+esc(d.name)+(e.source==='ai'?' (AI-suggested, accepted)':'')+'</td><td>'+esc(e.ant)+'</td><td>'+esc(e.con)+'</td><td>'+esc(e.note)+'</td></tr>'}).join('');
+  return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Behaviour analysis report</title><style>body{font:14px/1.45 system-ui,sans-serif;max-width:1050px;margin:24px auto;padding:0 16px;color:#1c2430}img{max-width:100%;border:1px solid #dde1e7;border-radius:6px}table{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0 20px}th,td{border-bottom:1px solid #dde1e7;padding:4px 6px;text-align:left}th{color:#6b7685;font-size:12px}h2{margin-top:28px}.n{color:#6b7685;font-size:12px}</style></head><body>'
+    +'<h1>Behaviour analysis report</h1><p>Video: <b>'+esc(fileName||'(none)')+'</b><br>Analysis window: '+fmt(win.in)+' to '+fmt(win.out||dur())+' ('+((win.out||dur())-win.in).toFixed(1)+' s)<br>Prepared: '+esc(new Date().toLocaleString())+'</p>'
+    +'<h2>Summary</h2><table><tr><th>Behaviour</th><th>Count</th><th>Per min</th><th>Total s</th><th>% time</th><th>Mean s</th><th>Latency</th><th>% intervals ('+esc($('ivl').value)+' s)</th></tr>'+sumRows+'</table>'
+    +imgs.map(i=>'<h2>'+esc(i[0])+'</h2><img alt="'+esc(i[0])+'" src="'+i[1]+'">').join('')
+    +'<h2>Log</h2><table><tr><th>Start</th><th>End</th><th>Behaviour</th><th>Antecedent</th><th>Consequence</th><th>Note</th></tr>'+logRows+'</table>'
+    +'<p class="n">Only manually coded entries and accepted AI suggestions are included'+(aiN?' ('+aiN+' accepted AI-suggested)':'')+'. Motion and loudness rows are machine measurements, not behaviour codes. This report contains no video or frames.</p></body></html>';
+}
+$('bReport').onclick=()=>dl(base()+'-report.html',new Blob([buildReport()],{type:'text/html'}));
+buildChartBox();
 
 /* ---------- AI suggestions ---------- */
 let aiOK=false,aiFrames=[],aiCancel=false;
