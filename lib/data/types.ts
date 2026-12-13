@@ -658,3 +658,34 @@ export interface OrgDocument {
   created_at: string;
   updated_at: string;
 }
+
+// --- Care instructions (see 0008_care_instructions.sql) ---
+
+export type InstructionAudience = "all" | "support_worker" | "therapy_assistant";
+export type InstructionStatus = "draft" | "published";
+
+export interface CareInstruction {
+  id: string;
+  org_id: string;
+  participant_id: string;
+  participant_name: string;
+  title: string;
+  body: string;
+  audience: InstructionAudience;
+  status: InstructionStatus;
+  version: number;
+  review_date: string | null;
+  published_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CareInstructionAcknowledgement {
+  id: string;
+  org_id: string;
+  instruction_id: string;
+  profile_id: string;
+  version: number;
+  acknowledged_at: string;
+}

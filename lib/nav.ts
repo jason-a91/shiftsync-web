@@ -36,7 +36,14 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: "Staff onboarding", href: "/staff-onboarding" },
     ],
   },
-  { label: "Care & plans", group: "care", items: [{ label: "Progress reports", href: "/progress-reports" }] },
+  {
+    label: "Care & plans",
+    group: "care",
+    items: [
+      { label: "Care instructions", href: "/care-instructions" },
+      { label: "Progress reports", href: "/progress-reports" },
+    ],
+  },
   {
     label: "Money",
     group: "money",
