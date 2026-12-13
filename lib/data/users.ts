@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { Profile, UserRole } from "./types";
+import type { Profile } from "./types";
 
 export async function listOrgUsers(supabase: SupabaseClient, orgId: string): Promise<Profile[]> {
   const { data, error } = await supabase
@@ -14,18 +14,44 @@ export async function listOrgUsers(supabase: SupabaseClient, orgId: string): Pro
   return data;
 }
 
-// Invites a new teammate into the inviter's organisation. Uses Supabase's
-// native admin invite flow rather than a separate PendingOrgAssignment
-// table/queue: inviteUserByEmail creates the auth.users row and emails a
-// signup link, passing `invited_org_id`/`invited_role` through user
-// metadata — which the Phase 0 `handle_new_user` Postgres trigger already
-// reads to link the new profile straight into the right org/role, so no
-// extra plumbing is needed here beyond calling this one admin API.
-export async function inviteUser(orgId: string, role: UserRole, email: string): Promise<string> {
+export const INVITABLE_ROLES = ["admin", "coordinator", "staff", "participant"] as const;
+export type InvitableRole = (typeof INVITABLE_ROLES)[number];
+
+export function isInvitableRole(role: string): role is InvitableRole {
+  return (INVITABLE_ROLES as readonly string[]).includes(role);
+}
+
+// Invites a new teammate into the inviter's organisation.
+//
+// Authorisation lives in the server-written `invitations` table, NOT in the
+// auth user's metadata: user metadata is writable by anyone holding the
+// public anon key, so it must never decide which org/role a user lands in.
+// The handle_new_user trigger (0009) looks the invitation up by email, and
+// only honours it for users created through this admin invite API (which
+// sets invited_at). `super_admin` can never be invited.
+export async function inviteUser(
+  orgId: string,
+  invitedBy: string,
+  role: InvitableRole,
+  email: string
+): Promise<string> {
+  if (!isInvitableRole(role)) throw new Error("Invalid role.");
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) throw new Error("Email is required.");
+
   const admin = createAdminClient();
-  const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
-    data: { invited_org_id: orgId, invited_role: role },
-  });
-  if (error) throw error;
+
+  const { data: invitation, error: inviteRowError } = await admin
+    .from("invitations")
+    .insert({ org_id: orgId, email: cleanEmail, role, invited_by: invitedBy })
+    .select("id")
+    .single();
+  if (inviteRowError) throw inviteRowError;
+
+  const { data, error } = await admin.auth.admin.inviteUserByEmail(cleanEmail);
+  if (error) {
+    await admin.from("invitations").delete().eq("id", invitation.id);
+    throw error;
+  }
   return data.user.id;
 }
